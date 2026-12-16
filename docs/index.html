@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Watchdog — 开发历程与设计说明</title>
+<meta name="description" content="43.5 KB 纯 C 无运行库 Windows 11 系统托盘看门狗的制作过程与工程取舍。">
+<link rel="icon" type="image/png" href="./logo.png">
+<style>
+  :root {
+    --bg: #0B0F17;
+    --surface: #11161F;
+    --surface-2: #161D29;
+    --border: #334155;
+    --border-soft: #1E293B;
+    --text: #F8FAFC;
+    --muted: #94A3B8;
+    --dim: #64748B;
+    --accent: #38BDF8;
+    --red: #DC2626;
+    --red-bright: #EF4444;
+    --orange: #D97706;
+    --orange-soft: #F59E0B;
+    --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+    --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.75;
+  }
+
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.18);
+    padding: 0.1em 0.36em;
+    border-radius: 4px;
+    color: #E2E8F0;
+  }
+
+  .wrap { max-width: 920px; margin: 0 auto; padding: 0 24px; }
+
+  .topbar {
+    border-bottom: 1px solid var(--border-soft);
+    background: rgba(11, 15, 23, 0.92);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .topbar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 0;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .brand img { width: 24px; height: 24px; border-radius: 5px; }
+  .navlinks { display: flex; gap: 18px; font-size: 13px; }
+  .navlinks a { color: var(--muted); }
+  .navlinks a:hover { color: var(--text); text-decoration: none; }
+
+  .hero { padding: 56px 0 44px; border-bottom: 1px solid var(--border-soft); }
+  .hero-grid { display: grid; grid-template-columns: 88px 1fr; gap: 24px; align-items: start; }
+  .hero-logo {
+    width: 88px;
+    height: 88px;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+  }
+  h1 { margin: 0 0 12px; font-size: clamp(26px, 4vw, 36px); line-height: 1.25; }
+  .lead { margin: 0 0 22px; font-size: 16px; color: var(--muted); max-width: 66ch; }
+  .cta-row { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    padding: 9px 16px;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+  }
+  .btn:hover { text-decoration: none; border-color: var(--accent); background: var(--surface-2); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #081018; }
+  .btn-primary:hover { background: #67D1FA; border-color: #67D1FA; }
+
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 32px;
+  }
+  .metric-card {
+    background: var(--surface);
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+    padding: 14px 16px;
+  }
+  .metric-val { font-family: var(--mono); font-size: 20px; font-weight: 700; }
+  .metric-lbl { margin-top: 4px; font-size: 12px; color: var(--muted); }
+
+  section { padding: 48px 0; border-bottom: 1px solid var(--border-soft); }
+  section:last-of-type { border-bottom: none; }
+  h2 { margin: 0 0 12px; font-size: 23px; }
+  .sec-intro { color: var(--muted); margin: 0 0 24px; max-width: 68ch; }
+
+  .sim-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+  }
+  .sim-controls { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+  .sim-btn {
+    cursor: pointer;
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 7px 13px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+  .sim-btn.active { color: var(--text); border-color: var(--accent); background: rgba(56, 189, 248, 0.12); }
+  .sim-btn[data-mode="red"].active { border-color: var(--red-bright); background: rgba(220, 38, 38, 0.18); }
+  .sim-btn[data-mode="orange"].active { border-color: var(--orange-soft); background: rgba(217, 119, 6, 0.18); }
+
+  .sim-stage { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: end; }
+  .win-desk {
+    background: #0F141E;
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+    padding: 18px 14px 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 12px;
+  }
+  .win-tooltip {
+    background: #232730;
+    border: 1px solid #3F4756;
+    border-radius: 7px;
+    padding: 10px 14px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: #F1F5F9;
+    white-space: pre;
+    width: 100%;
+    overflow-x: auto;
+  }
+  .win-taskbar {
+    width: 100%;
+    height: 44px;
+    background: #1C2029;
+    border: 1px solid #2D3340;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 14px;
+    padding: 0 14px;
+    font-size: 12px;
+    color: #CBD5E1;
+  }
+  .tray-badge {
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    border: 1px solid #475569;
+    background: #151922;
+    color: #F1F5F9;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 2px 3px;
+    font-weight: 700;
+    font-size: 10px;
+    line-height: 11px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .tray-badge .divider { height: 1px; background: #293244; margin: 0 -3px; }
+  .tray-badge .row { display: flex; justify-content: space-between; align-items: center; }
+  .tray-badge .k { color: #94A3B8; font-size: 9px; }
+  .tray-badge.red { background: #DC2626; border-color: #FCA5A5; color: #FFFFFF; }
+  .tray-badge.red .divider { background: #991B1B; }
+  .tray-badge.red .k { color: #FFFFFF; }
+  .tray-badge.orange { background: #D97706; border-color: #FDBA74; color: #FFFFFF; }
+  .tray-badge.orange .divider { background: #92400E; }
+  .tray-badge.orange .k { color: #FFFFFF; }
+  .tray-clock { text-align: right; font-size: 11px; line-height: 1.25; color: #E2E8F0; }
+
+  .kill-menu {
+    background: #20242C;
+    border: 1px solid #3F4756;
+    border-radius: 7px;
+    padding: 6px 0;
+    font-size: 13px;
+    color: #F1F5F9;
+  }
+  .km-item { padding: 6px 14px; display: flex; justify-content: space-between; gap: 12px; }
+  .km-head { color: #94A3B8; font-size: 12px; font-weight: 600; }
+  .km-alert { color: #FCA5A5; font-weight: 600; background: rgba(220, 38, 38, 0.14); }
+  .km-sep { height: 1px; background: #333B4A; margin: 4px 8px; }
+  .km-num { font-family: var(--mono); color: var(--muted); font-size: 12px; }
+
+  .timeline { display: flex; flex-direction: column; gap: 18px; }
+  .stage {
+    background: var(--surface);
+    border: 1px solid var(--border-soft);
+    border-left: 3px solid var(--accent);
+    border-radius: 8px;
+    padding: 20px 22px;
+  }
+  .stage h3 { margin: 0 0 8px; font-size: 18px; }
+  .stage p { margin: 8px 0 0; color: var(--muted); font-size: 15px; }
+
+  .compare-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 22px;
+    display: grid;
+    gap: 20px;
+  }
+  .bar-group-title {
+    display: flex;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 8px;
+  }
+  .bar-group-title span.mono { font-family: var(--mono); color: var(--accent); }
+  .bar-track {
+    background: #0B0F17;
+    border: 1px solid var(--border-soft);
+    border-radius: 5px;
+    height: 22px;
+    overflow: hidden;
+    margin-bottom: 6px;
+  }
+  .bar-fill {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    padding-left: 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .bar-old { background: #334155; color: #E2E8F0; }
+  .bar-new { background: var(--accent); color: #081018; }
+
+  .table-wrap { overflow-x: auto; margin-top: 20px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border-soft); }
+  th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+  td.mono { font-family: var(--mono); }
+
+  pre {
+    margin: 0;
+    background: #080C12;
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+    padding: 16px 18px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: #CBD5E1;
+  }
+
+  footer {
+    padding: 32px 0 48px;
+    color: var(--dim);
+    font-size: 13px;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  @media (max-width: 820px) {
+    .hero-grid, .sim-stage { grid-template-columns: 1fr; }
+    .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .navlinks { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <div class="brand">
+      <img src="./logo.png" alt="Agent Watchdog">
+      <span>Agent Watchdog</span>
+    </div>
+    <nav class="navlinks">
+      <a href="#preview">托盘样式</a>
+      <a href="#journey">制作过程</a>
+      <a href="#footprint">体积和内存</a>
+      <a href="#verify">检查方法</a>
+      <a href="https://github.com/ygong2501/agent-watchdog">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div class="hero-grid">
+      <img class="hero-logo" src="./logo.png" alt="Agent Watchdog Logo">
+      <div>
+        <h1>Agent Watchdog</h1>
+        <p class="lead">
+          一台 Windows 11 电脑同时开着 Antigravity、Claude Code、终端窗口和 Windows Linux 子系统时，其中一组偶尔会持续吃光内存甚至卡住桌面。这个小工具常驻在右下角任务栏外层，用来盯着它们的资源和硬盘空间，必要时直接关掉失控那一组。下面记录了它从 561 KB 缩减到 43.5 KB 的完整过程。
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/ygong2501/agent-watchdog/releases/latest">下载 v1.0.0 正式版</a>
+          <a class="btn" href="https://github.com/ygong2501/agent-watchdog">查看源码仓库</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric-card">
+        <div class="metric-val">43.5 KB</div>
+        <div class="metric-lbl">安装后单个程序（44,544 字节）</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">23.8 KB</div>
+        <div class="metric-lbl">绿色分发压缩包（24,318 字节）</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">2.45 MB</div>
+        <div class="metric-lbl">任务管理器活动私有工作集</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">5 个</div>
+        <div class="metric-lbl">仅导入 Windows 自带系统库</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="preview">
+    <h2>右下角托盘效果</h2>
+    <p class="sec-intro">
+      点击下面三种状态，可以切换任务栏小图标的颜色、四行悬停提示，以及左键点开的一级急停菜单。
+    </p>
+
+    <div class="sim-panel">
+      <div class="sim-controls">
+        <button class="sim-btn active" data-mode="normal">正常状态</button>
+        <button class="sim-btn" data-mode="red">全局红警（单组或全机超限）</button>
+        <button class="sim-btn" data-mode="orange">磁盘橙警（硬盘剩余不足 20%）</button>
+      </div>
+
+      <div class="sim-stage">
+        <div class="win-desk">
+          <div class="win-tooltip" id="sim-tooltip"></div>
+          <div class="win-taskbar">
+            <span style="color:#94A3B8;">^</span>
+            <span>中</span>
+            <div class="tray-badge" id="sim-badge" title="点击切换示例状态">
+              <div class="row"><span class="k">A</span><span id="sim-agy">1.4</span></div>
+              <div class="divider"></div>
+              <div class="row"><span class="k">C</span><span id="sim-cld">2.5</span></div>
+            </div>
+            <div class="tray-clock">21:40<br>15-Dec-26</div>
+          </div>
+        </div>
+
+        <div class="kill-menu" id="sim-menu"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="journey">
+    <h2>从原型到正式版的制作过程</h2>
+    <p class="sec-intro">
+      每一处改动都只解决一个具体问题。过程中做过几次过重的设计，后来全部删掉了。
+    </p>
+
+    <div class="timeline">
+      <article class="stage">
+        <h3>1. 直接向内核查询进程，避免子进程重复算账</h3>
+        <p>
+          程序启动后向 <code>ntdll.dll</code> 取出 <code>NtQuerySystemInformation</code> 接口，每次采样只发一次系统调用就拿到全部进程的编号、父进程编号、创建时间、处理器时间和私有提交内存。整个采样过程不拉起 PowerShell 或命令行子进程。
+        </p>
+        <p>
+          拿到进程列表后，程序顺着父进程编号往上回溯并核对父进程创建时间不晚于子进程。归类顺序固定为：先算 Windows Linux 子系统，再算 Antigravity 和 Claude，最后算独立终端。同一个子工具只放进一个分组，不会在两个组里重复算两遍；并且给 Antigravity 单独记录主窗口以外的派生子进程，点子工具急停时编辑器主窗口不会关闭。
+        </p>
+      </article>
+
+      <article class="stage">
+        <h3>2. 让图标直接停留在任务栏外层</h3>
+        <p>
+          Windows 11 默认把新托盘图标放进向上箭头里的折叠区。程序添加图标后扫描注册表 <code>HKCU\Control Panel\NotifyIconSettings</code> 中路径匹配的项，把 <code>IsPromoted</code> 设为 <code>1</code> 并通知桌面刷新，让图标直接显示在任务栏外层。同时监听 <code>TaskbarCreated</code> 消息，资源管理器重启后自动重新挂载。
+        </p>
+      </article>
+
+      <article class="stage">
+        <h3>3. 删掉过重和多余的界面</h3>
+        <p>
+          早期先后尝试过三种界面做法：先是在任务栏并排放了三个彩色小图标，后来又用图形接口自己画了一张深色无边框弹出卡片，接着还用未公开的 <code>uxtheme.dll</code> 序号给每个进程分组做彩色菜单。这些做法让界面复杂，也增加了崩溃和主题兼容性风险。
+        </p>
+        <p>
+          最后决定把彩色自绘和自定义弹窗全部删除。界面只保留一个黑白双行数字小图标（仅在红警和橙警时整格变色）、用等宽数字空格对齐的四行原生悬停文字，以及标准的 Windows 原生纯文本菜单，把非信息的阈值和自启开关收进 <code>Preferences (偏好设置)</code> 子菜单。
+        </p>
+      </article>
+
+      <article class="stage">
+        <h3>4. 保证程序在系统高负载时自己不崩</h3>
+        <p>
+          启动后程序把自己设为高优先级进程、把主线程设为最高优先级，让失控程序占满处理器时急停菜单依然能打开。每两秒一次的采样、绘图和排版全部使用编译期划好的静态数组与栈缓冲，不做动态堆内存申请。
+        </p>
+        <p>
+          进程表缓冲使用 <code>VirtualAlloc</code> 按需扩展，极端内存耗尽失败时只跳过当前采样而不退出程序；全程序不用浮点数；扫描各盘符容量放到一条只有 <code>64 KB</code> 栈的低优先级独立线程里每 30 秒执行一次，通过非阻塞读写锁 <code>SRWLOCK</code> 传回主线程，避免休眠中的外接硬盘卡死左键急停开关（左键点击图标或按 <code>Ctrl + Alt + End</code> 打开）。
+        </p>
+      </article>
+
+      <article class="stage">
+        <h3>5. 改写为禁用默认运行时的纯 C 程序并压缩图标</h3>
+        <p>
+          Rust 版本虽然没有外部包依赖，编出来仍有 <code>561.5 KB</code>，常驻提交内存约 <code>5.54 MB</code>。用 <code>dumpbin</code> 查看发现，未压缩的 <code>256×256</code> 图标占了约 <code>300 KB</code>，静态标准库占了另外 <code>256 KB</code>。
+        </p>
+        <p>
+          正式版改为纯 C 语言编写，编译时禁用默认 C 运行时（<code>/NODEFAULTLIB</code>），直接从 <code>WinMainCRTStartup</code> 进入。同时将图标中的 <code>256×256</code> 大图改成 64 色索引调色板的 PNG 存进 <code>.ico</code> 文件（<code>16×16</code> 与 <code>32×32</code> 保留位图以兼容系统接口），全文件压到 <code>44,544</code> 字节，压缩包 <code>24,318</code> 字节。过程中故意不用 UPX 加壳，避免杀毒软件误报并保留代码页共享。
+        </p>
+      </article>
+    </div>
+  </section>
+
+  <section id="footprint">
+    <h2>体积与内存对比</h2>
+    <p class="sec-intro">
+      下面数值均为同一台 Windows 11 机器上的实测结果，没有通过主动清理工作集接口来虚降任务管理器读数。
+    </p>
+
+    <div class="compare-box">
+      <div>
+        <div class="bar-group-title">
+          <span>单文件体积</span>
+          <span class="mono">574,976 B -&gt; 44,544 B</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill bar-old" style="width:100%">Rust 无外部包版本 · 561.5 KB</div></div>
+        <div class="bar-track"><div class="bar-fill bar-new" style="width:8%">纯 C 无运行时版本 · 43.5 KB</div></div>
+      </div>
+
+      <div>
+        <div class="bar-group-title">
+          <span>资源段体积（图标与版本信息）</span>
+          <span class="mono">307,200 B -&gt; 10,828 B</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill bar-old" style="width:54%">未压缩点阵图标 · 300 KB</div></div>
+        <div class="bar-track"><div class="bar-fill bar-new" style="width:4%">压缩索引 PNG 图标 · 10.6 KB</div></div>
+      </div>
+
+      <div>
+        <div class="bar-group-title">
+          <span>私有提交内存（PrivateMemorySize64）</span>
+          <span class="mono">5,668 KB -&gt; 3,156 KB</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill bar-old" style="width:85%">Rust 标准库加 2 MB 预占缓冲 · 5.54 MB</div></div>
+        <div class="bar-track"><div class="bar-fill bar-new" style="width:47%">纯 C 正式版（活动私有工作集 2.45 MB）· 3.08 MB</div></div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>运行时内存构成</th>
+            <th>大小</th>
+            <th>说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>SHELL32.dll</code> 拖带的 25 个系统动态库私有页</td>
+            <td class="mono">约 1.8 MB</td>
+            <td>调用系统托盘接口 <code>Shell_NotifyIconW</code> 时由操作系统自动加载</td>
+          </tr>
+          <tr>
+            <td>静态进程与历史查询表及 <code>NtQuerySystemInformation</code> 缓冲</td>
+            <td class="mono">约 760 KB</td>
+            <td>固定分配一次，每 2 秒刷新不再申请新内存</td>
+          </tr>
+          <tr>
+            <td>热代码页保留在物理内存中</td>
+            <td class="mono">不主动换出</td>
+            <td>不调用清工作集接口，避免电脑卡顿时急停菜单无法及时打开</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="verify">
+    <h2>自行验证方法</h2>
+    <p class="sec-intro">
+      下载可执行文件后，可以用下面几条 Windows 自带与编译器工具命令核对区段、依赖库、图标和实际监控数字：
+    </p>
+
+<pre>dumpbin /summary AgentWatchdog.exe
+dumpbin /imports AgentWatchdog.exe | findstr /i ".dll"
+AgentWatchdog.exe --snapshot --out snapshot.tsv
+dir AgentWatchdog.exe AgentWatchdog_v1.0.zip</pre>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>检查项目</th>
+            <th>实测输出</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>dumpbin /imports</code></td>
+            <td class="mono">仅包含 KERNEL32.dll、USER32.dll、GDI32.dll、SHELL32.dll、ADVAPI32.dll</td>
+          </tr>
+          <tr>
+            <td><code>dumpbin /summary</code> 区段</td>
+            <td class="mono">.text、.data、.pdata、.idata、.rsrc、.reloc（无任何加壳区段）</td>
+          </tr>
+          <tr>
+            <td>连续采样进程内存与句柄</td>
+            <td class="mono">PrivateMemorySize64 = 3156 KB，WorkingSetPrivate = 2512 KB，GDI = 15，USER = 7</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    <span>Agent Watchdog v1.0.0 · MIT License · Yikang Gong</span>
+    <span><a href="https://github.com/ygong2501/agent-watchdog">github.com/ygong2501/agent-watchdog</a></span>
+  </footer>
+</main>
+
+<script>
+(function () {
+  var modes = {
+    normal: {
+      agy: "1.4",
+      cld: "2.5",
+      cls: "",
+      tip:
+        "全机负载\u3000CPU \u20079%｜内存 23% (30G)\n" +
+        "智能工具\u3000AGY 1.4G｜CLD 2.5G\n" +
+        "终端环境\u3000TRM \u200797M｜WSL 7M\n" +
+        "最满磁盘\u3000F盘 63%｜剩余 689G",
+      menu: [
+        { text: "KILL SWITCH — 一级急停开关 (按 1-4 直达)", head: true },
+        { sep: true },
+        { text: "[1] 急停 Claude 全家族", right: "2.50 GB (27 进程)" },
+        { text: "[2] 急停 Antigravity 子工具", right: "0.95 GB (17 进程，保主窗口)" },
+        { text: "[3] 急停 独立终端 全家族", right: "97 MB (17 进程)" },
+        { text: "[4] 关闭 WSL 子系统", right: "7 MB (1 进程)" },
+        { sep: true },
+        { text: "[9] 全部急停 (含确认框)", right: "" }
+      ]
+    },
+    red: {
+      agy: "1.5",
+      cld: "9.8",
+      cls: "red",
+      tip:
+        "[红警]\u3000\u3000CPU 89%｜内存 34% (43G)\n" +
+        "智能工具\u3000AGY 1.5G｜CLD 9.8G\n" +
+        "终端环境\u3000TRM 120M｜WSL 18M\n" +
+        "最满磁盘\u3000F盘 63%｜剩余 689G",
+      menu: [
+        { text: "KILL SWITCH — 一级急停开关 (按 1-4 直达)", head: true },
+        { sep: true },
+        { text: "[!] 一键斩杀超限失控家族", right: "释放 9.80 GB", alert: true },
+        { text: "[1] 急停 Claude 全家族", right: "9.80 GB (41 进程)" },
+        { text: "[2] 急停 Antigravity 子工具", right: "1.02 GB (18 进程，保主窗口)" },
+        { text: "[3] 急停 独立终端 全家族", right: "120 MB (17 进程)" },
+        { text: "[4] 关闭 WSL 子系统", right: "18 MB (1 进程)" },
+        { sep: true },
+        { text: "[9] 全部急停 (含确认框)", right: "" }
+      ]
+    },
+    orange: {
+      agy: "1.4",
+      cld: "2.5",
+      cls: "orange",
+      tip:
+        "[橙警]\u3000\u3000CPU 12%｜内存 24% (31G)\n" +
+        "智能工具\u3000AGY 1.4G｜CLD 2.5G\n" +
+        "终端环境\u3000TRM \u200797M｜WSL 7M\n" +
+        "最满磁盘\u3000F盘 84%｜剩余 298G",
+      menu: [
+        { text: "KILL SWITCH — 一级急停开关 (按 1-4 直达)", head: true },
+        { sep: true },
+        { text: "[1] 急停 Claude 全家族", right: "2.50 GB (27 进程)" },
+        { text: "[2] 急停 Antigravity 子工具", right: "0.95 GB (17 进程，保主窗口)" },
+        { text: "[3] 急停 独立终端 全家族", right: "97 MB (17 进程)" },
+        { text: "[4] 关闭 WSL 子系统", right: "7 MB (1 进程)" },
+        { sep: true },
+        { text: "[9] 全部急停 (含确认框)", right: "" }
+      ]
+    }
+  };
+
+  var buttons = document.querySelectorAll(".sim-btn");
+  var badge = document.getElementById("sim-badge");
+  var agyEl = document.getElementById("sim-agy");
+  var cldEl = document.getElementById("sim-cld");
+  var tipEl = document.getElementById("sim-tooltip");
+  var menuEl = document.getElementById("sim-menu");
+
+  function render(modeName) {
+    var d = modes[modeName] || modes.normal;
+    agyEl.textContent = d.agy;
+    cldEl.textContent = d.cld;
+    badge.className = "tray-badge" + (d.cls ? (" " + d.cls) : "");
+    tipEl.textContent = d.tip;
+
+    menuEl.innerHTML = "";
+    d.menu.forEach(function (item) {
+      var el = document.createElement("div");
+      if (item.sep) {
+        el.className = "km-sep";
+      } else {
+        el.className = "km-item" + (item.head ? " km-head" : "") + (item.alert ? " km-alert" : "");
+        var left = document.createElement("span");
+        left.textContent = item.text;
+        el.appendChild(left);
+        if (item.right) {
+          var right = document.createElement("span");
+          right.className = "km-num";
+          right.textContent = item.right;
+          el.appendChild(right);
+        }
+      }
+      menuEl.appendChild(el);
+    });
+
+    buttons.forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-mode") === modeName);
+    });
+  }
+
+  buttons.forEach(function (b) {
+    b.addEventListener("click", function () {
+      render(b.getAttribute("data-mode"));
+    });
+  });
+
+  badge.addEventListener("click", function () {
+    var order = ["normal", "red", "orange"];
+    var cur = document.querySelector(".sim-btn.active").getAttribute("data-mode");
+    render(order[(order.indexOf(cur) + 1) % order.length]);
+  });
+
+  render("normal");
+})();
+</script>
+</body>
+</html>

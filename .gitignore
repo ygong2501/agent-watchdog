@@ -1,0 +1,8 @@
+dist/
+*.obj
+*.res
+*.pdb
+*.exe
+*.zip
+*.tsv
+*.log
