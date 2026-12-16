@@ -104,6 +104,34 @@ typedef MY_NTSTATUS (NTAPI *PFN_NtQuerySystemInformation)(
 
 static PFN_NtQuerySystemInformation g_NtQuerySystemInformation = NULL;
 
+#define MY_IOCTL_STORAGE_QUERY_PROPERTY 0x002D1400U
+#define MY_IOCTL_STORAGE_CHECK_VERIFY2  0x002D0800U
+#define MY_BUS_TYPE_USB 7U
+
+typedef struct _MY_STORAGE_PROPERTY_QUERY {
+    uint32_t PropertyId;
+    uint32_t QueryType;
+    uint8_t AdditionalParameters[4];
+} MY_STORAGE_PROPERTY_QUERY;
+
+typedef char assert_spq_12[sizeof(MY_STORAGE_PROPERTY_QUERY) == 12 ? 1 : -1];
+
+typedef struct _MY_STORAGE_DEVICE_DESCRIPTOR_HDR {
+    uint32_t Version;
+    uint32_t Size;
+    uint8_t DeviceType;
+    uint8_t DeviceTypeModifier;
+    uint8_t RemovableMedia;
+    uint8_t CommandQueueing;
+    uint32_t VendorIdOffset;
+    uint32_t ProductIdOffset;
+    uint32_t ProductRevisionOffset;
+    uint32_t SerialNumberOffset;
+    uint32_t BusType;
+} MY_STORAGE_DEVICE_DESCRIPTOR_HDR;
+
+typedef char assert_sdd_bustype[offsetof(MY_STORAGE_DEVICE_DESCRIPTOR_HDR, BusType) == 28 ? 1 : -1];
+
 // ============================================================================
 // Constants & Identifiers
 // ============================================================================
@@ -139,6 +167,8 @@ static PFN_NtQuerySystemInformation g_NtQuerySystemInformation = NULL;
 #define CMD_DISK_30 1053
 #define CMD_DISK_50_TEST 1054
 #define CMD_TOGGLE_VIRTUAL_DISK 1055
+#define CMD_TOGGLE_USB_WAKE 1056
+#define CMD_WAKE_USB_NOW 1057
 
 #define CMD_KILL_OVER_LIMIT 2000
 #define CMD_KILL_CLAUDE 2001
@@ -217,6 +247,8 @@ typedef struct {
     uint8_t active;
     uint8_t letter;
     uint8_t is_virtual;
+    uint8_t is_usb;
+    uint8_t wake_status; // 0 = idle/disabled, 1 = write+flush wake ok, 2 = bus-verify ok, 3 = wake failed
     uint16_t label_len;
     wchar_t label[64];
     uint64_t total_bytes;
@@ -235,6 +267,7 @@ typedef struct {
     uint32_t ram_red_pct;
     uint32_t disk_orange_free_pct;
     uint8_t ignore_virtual_disks;
+    uint8_t keep_usb_awake;
 } AlertConfig;
 
 typedef struct {
@@ -253,6 +286,9 @@ static SRWLOCK g_disk_lock = SRWLOCK_INIT;
 static DiskSnapshot g_shared_disks;
 static DiskSnapshot g_worker_disks;
 static DWORD g_worker_prev_mask = 0;
+static HANDLE g_disk_wake_event = NULL;
+static volatile LONG g_keep_usb_awake_flag = 1;
+static volatile LONG g_force_usb_wake_flag = 0;
 
 static uint8_t* g_nt_buf = NULL;
 static size_t g_nt_cap = 0;
@@ -695,7 +731,100 @@ static void hist_insert_next(uint32_t pid, int64_t create_time, int64_t cpu_100n
 // Isolated Background Disk Worker (64 KB Stack, Non-Blocking SRWLock)
 // ============================================================================
 
-static void poll_disks_into(DiskSnapshot* snap, DWORD* prev_mask) {
+static uint8_t is_usb_volume(uint8_t letter) {
+    wchar_t dev[8] = { L'\\', L'\\', L'.', L'\\', (wchar_t)letter, L':', 0 };
+    HANDLE h = CreateFileW(
+        dev, 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        NULL, OPEN_EXISTING, 0, NULL
+    );
+    if (h == INVALID_HANDLE_VALUE) return 0;
+
+    MY_STORAGE_PROPERTY_QUERY q;
+    memset(&q, 0, sizeof(q));
+    uint8_t desc_buf[128];
+    memset(desc_buf, 0, sizeof(desc_buf));
+    DWORD ret = 0;
+    BOOL ok = DeviceIoControl(
+        h, MY_IOCTL_STORAGE_QUERY_PROPERTY,
+        &q, (DWORD)sizeof(q),
+        desc_buf, (DWORD)sizeof(desc_buf),
+        &ret, NULL
+    );
+    CloseHandle(h);
+    if (ok && ret >= 32) {
+        const MY_STORAGE_DEVICE_DESCRIPTOR_HDR* hdr = (const MY_STORAGE_DEVICE_DESCRIPTOR_HDR*)desc_buf;
+        if (hdr->BusType == MY_BUS_TYPE_USB) return 1;
+    }
+    return 0;
+}
+
+static uint8_t wake_usb_disk(uint8_t letter) {
+    wchar_t dev[8] = { L'\\', L'\\', L'.', L'\\', (wchar_t)letter, L':', 0 };
+    DWORD ret = 0;
+    int bus_ok = 0;
+
+    HANDLE h_dev = CreateFileW(
+        dev, 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        NULL, OPEN_EXISTING, 0, NULL
+    );
+    if (h_dev != INVALID_HANDLE_VALUE) {
+        if (DeviceIoControl(h_dev, MY_IOCTL_STORAGE_CHECK_VERIFY2, NULL, 0, NULL, 0, &ret, NULL)) {
+            bus_ok = 1;
+        }
+        CloseHandle(h_dev);
+    }
+
+    wchar_t path[40] = {
+        (wchar_t)letter, L':', L'\\',
+        L'.', L'a', L'g', L'e', L'n', L't', L'_', L'w', L'a', L't', L'c', L'h', L'd', L'o', L'g',
+        L'_', L'k', L'e', L'e', L'p', L'a', L'l', L'i', L'v', L'e', 0
+    };
+    HANDLE h_file = CreateFileW(
+        path,
+        GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL,
+        CREATE_ALWAYS,
+        FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_WRITE_THROUGH | FILE_FLAG_DELETE_ON_CLOSE,
+        NULL
+    );
+    if (h_file != INVALID_HANDLE_VALUE) {
+        static const char prefix[] = "AGENT_WATCHDOG_USB_KEEPALIVE ";
+        uint8_t payload[64];
+        size_t pos = 0;
+        for (size_t i = 0; i < sizeof(prefix) - 1 && pos < 64; i++) {
+            payload[pos++] = (uint8_t)prefix[i];
+        }
+        uint64_t ticks = GetTickCount64();
+        char rev[24];
+        size_t rlen = 0;
+        if (ticks == 0) {
+            rev[rlen++] = '0';
+        } else {
+            while (ticks > 0 && rlen < 24) {
+                rev[rlen++] = (char)('0' + (ticks % 10));
+                ticks /= 10;
+            }
+        }
+        while (rlen > 0 && pos < 63) {
+            payload[pos++] = (uint8_t)rev[--rlen];
+        }
+        while (pos < 63) {
+            payload[pos++] = (uint8_t)' ';
+        }
+        payload[63] = (uint8_t)'\n';
+
+        DWORD written = 0;
+        BOOL wok = WriteFile(h_file, payload, (DWORD)sizeof(payload), &written, NULL);
+        BOOL fok = wok && written == (DWORD)sizeof(payload) && FlushFileBuffers(h_file);
+        CloseHandle(h_file);
+        if (fok) return 1;
+    }
+
+    return bus_ok ? 2 : 3;
+}
+
+static void poll_disks_into(DiskSnapshot* snap, DWORD* prev_mask, int do_usb_wake) {
     DWORD mask = GetLogicalDrives();
     int mask_changed = (mask != *prev_mask);
     *prev_mask = mask;
@@ -704,12 +833,16 @@ static void poll_disks_into(DiskSnapshot* snap, DWORD* prev_mask) {
         DiskSlot* slot = &snap->slots[bit];
         if ((mask & (1U << bit)) == 0) {
             slot->active = 0;
+            slot->is_usb = 0;
+            slot->wake_status = 0;
             continue;
         }
         uint8_t letter = (uint8_t)('A' + bit);
         wchar_t root[4] = { (wchar_t)letter, L':', L'\\', 0 };
         if (GetDriveTypeW(root) != DRIVE_FIXED) {
             slot->active = 0;
+            slot->is_usb = 0;
+            slot->wake_status = 0;
             continue;
         }
 
@@ -732,11 +865,15 @@ static void poll_disks_into(DiskSnapshot* snap, DWORD* prev_mask) {
                 || contains_wstr_ci(slot->label, slot->label_len, "onedrive")
                 || contains_wstr_ci(slot->label, slot->label_len, "dropbox")
             );
+            slot->is_usb = slot->is_virtual ? 0 : is_usb_volume(letter);
+            slot->wake_status = 0;
         }
 
         ULARGE_INTEGER free_avail = {0}, total_bytes = {0}, total_free = {0};
         if (!GetDiskFreeSpaceExW(root, &free_avail, &total_bytes, &total_free) || total_bytes.QuadPart == 0) {
             slot->active = 0;
+            slot->is_usb = 0;
+            slot->wake_status = 0;
             continue;
         }
 
@@ -755,18 +892,39 @@ static void poll_disks_into(DiskSnapshot* snap, DWORD* prev_mask) {
         if (bp > 10000U) bp = 10000U;
         slot->free_bp = bp;
         slot->used_bp = 10000U - bp;
+
+        if (slot->is_usb && !slot->is_virtual) {
+            if (do_usb_wake) {
+                slot->wake_status = wake_usb_disk(letter);
+            } else if (!InterlockedCompareExchange(&g_keep_usb_awake_flag, 0, 0)) {
+                slot->wake_status = 0;
+            }
+        } else {
+            slot->wake_status = 0;
+        }
     }
 }
 
 static DWORD WINAPI disk_worker_proc(LPVOID param) {
     (void)param;
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    uint32_t tick = 0;
     for (;;) {
-        poll_disks_into(&g_worker_disks, &g_worker_prev_mask);
+        LONG forced = InterlockedExchange(&g_force_usb_wake_flag, 0);
+        LONG keep_on = InterlockedCompareExchange(&g_keep_usb_awake_flag, 0, 0);
+        int do_wake = (forced != 0) || (keep_on != 0 && (tick % 2 == 0));
+
+        poll_disks_into(&g_worker_disks, &g_worker_prev_mask, do_wake);
         AcquireSRWLockExclusive(&g_disk_lock);
         memcpy(&g_shared_disks, &g_worker_disks, sizeof(g_shared_disks));
         ReleaseSRWLockExclusive(&g_disk_lock);
-        Sleep(30000);
+
+        if (g_disk_wake_event) {
+            WaitForSingleObject(g_disk_wake_event, 30000);
+        } else {
+            Sleep(30000);
+        }
+        tick++;
     }
 }
 
@@ -1057,6 +1215,7 @@ static void cfg_set_defaults(AlertConfig* cfg) {
     cfg->ram_red_pct = 85;
     cfg->disk_orange_free_pct = 20;
     cfg->ignore_virtual_disks = 1;
+    cfg->keep_usb_awake = 1;
 }
 
 static void cfg_load_from_registry(AlertConfig* cfg) {
@@ -1071,6 +1230,7 @@ static void cfg_load_from_registry(AlertConfig* cfg) {
     if (reg_read_dword(hkey, L"RamRedPct", &v) && v >= 5 && v <= 100) cfg->ram_red_pct = v;
     if (reg_read_dword(hkey, L"DiskOrangeFreePct", &v) && v >= 1 && v <= 95) cfg->disk_orange_free_pct = v;
     if (reg_read_dword(hkey, L"IgnoreVirtualDisks", &v)) cfg->ignore_virtual_disks = (v != 0) ? 1 : 0;
+    if (reg_read_dword(hkey, L"KeepUsbAwake", &v)) cfg->keep_usb_awake = (v != 0) ? 1 : 0;
     RegCloseKey(hkey);
 }
 
@@ -1085,6 +1245,7 @@ static void cfg_save_to_registry(const AlertConfig* cfg) {
     reg_write_dword(hkey, L"RamRedPct", cfg->ram_red_pct);
     reg_write_dword(hkey, L"DiskOrangeFreePct", cfg->disk_orange_free_pct);
     reg_write_dword(hkey, L"IgnoreVirtualDisks", cfg->ignore_virtual_disks ? 1U : 0U);
+    reg_write_dword(hkey, L"KeepUsbAwake", cfg->keep_usb_awake ? 1U : 0U);
     RegCloseKey(hkey);
 }
 
@@ -1553,7 +1714,7 @@ static size_t render_snapshot_utf8(char* out_buf, size_t cap) {
     ab_str(&ab, ev.disk_orange ? "true" : "false");
     ab_ch(&ab, '\n');
 
-    ab_str(&ab, "# DISK\tdrive\tlabel\tfree_bytes\ttotal_bytes\tfree_pct\tused_pct\tvirtual_ignored\n");
+    ab_str(&ab, "# DISK\tdrive\tlabel\tfree_bytes\ttotal_bytes\tfree_pct\tused_pct\tvirtual_ignored\tis_usb\n");
     for (int i = 0; i < 26; i++) {
         const DiskSlot* d = &g_last_disks.slots[i];
         if (!d->active) continue;
@@ -1575,6 +1736,8 @@ static size_t render_snapshot_utf8(char* out_buf, size_t cap) {
         ab_hundredths(&ab, d->used_bp);
         ab_ch(&ab, '\t');
         ab_str(&ab, (g_cfg.ignore_virtual_disks && d->is_virtual) ? "true" : "false");
+        ab_ch(&ab, '\t');
+        ab_str(&ab, d->is_usb ? "true" : "false");
         ab_ch(&ab, '\n');
     }
 
@@ -1784,16 +1947,25 @@ static void show_details_menu(POINT anchor) {
         } else if (d->free_bp <= orange_bp) {
             wb_wstr(&wb, L" [Orange Alert!]");
         }
+        if (d->is_usb) {
+            if (d->wake_status == 1) wb_wstr(&wb, L" [USB Awake]");
+            else if (d->wake_status == 2) wb_wstr(&wb, L" [USB Bus-Wake]");
+            else if (d->wake_status == 3) wb_wstr(&wb, L" [USB Wake Err]");
+            else wb_wstr(&wb, L" [USB]");
+        }
         AppendMenuW(hmenu, MF_STRING, 0, g_wide_line);
     }
 
     AppendMenuW(hmenu, MF_SEPARATOR, 0, NULL);
 
     HMENU hsub_pref = CreatePopupMenu();
-    AppendMenuW(hsub_pref, MF_STRING, 0, L"Version: Agent Watchdog v1.0.0");
+    AppendMenuW(hsub_pref, MF_STRING, 0, L"Version: Agent Watchdog v1.1.0");
     AppendMenuW(hsub_pref, MF_SEPARATOR, 0, NULL);
     AppendMenuW(hsub_pref, MF_STRING | (is_autorun_enabled() ? MF_CHECKED : 0),
                 CMD_TOGGLE_AUTORUN, L"Start with Windows (Current Path)");
+    AppendMenuW(hsub_pref, MF_STRING | (g_cfg.keep_usb_awake ? MF_CHECKED : 0),
+                CMD_TOGGLE_USB_WAKE, L"Keep USB Disks Awake (60s Pulse)");
+    AppendMenuW(hsub_pref, MF_STRING, CMD_WAKE_USB_NOW, L"Wake USB Disks Now");
     AppendMenuW(hsub_pref, MF_STRING, CMD_REFRESH, L"Refresh Now");
     AppendMenuW(hsub_pref, MF_STRING, CMD_EXPORT_TSV, L"Export Snapshot to Downloads (.tsv)");
     AppendMenuW(hsub_pref, MF_SEPARATOR, 0, NULL);
@@ -1861,13 +2033,31 @@ static void cleanup_app(void) {
         DeleteObject(g_font);
         g_font = NULL;
     }
+    if (g_disk_wake_event) {
+        CloseHandle(g_disk_wake_event);
+        g_disk_wake_event = NULL;
+    }
     sampler_free();
 }
 
 static void execute_menu_cmd(UINT cmd) {
     switch (cmd) {
         case CMD_REFRESH:
+            if (g_disk_wake_event) SetEvent(g_disk_wake_event);
             refresh_and_update();
+            break;
+        case CMD_TOGGLE_USB_WAKE:
+            g_cfg.keep_usb_awake = g_cfg.keep_usb_awake ? 0 : 1;
+            cfg_save_to_registry(&g_cfg);
+            InterlockedExchange(&g_keep_usb_awake_flag, g_cfg.keep_usb_awake ? 1 : 0);
+            if (g_cfg.keep_usb_awake) {
+                InterlockedExchange(&g_force_usb_wake_flag, 1);
+                if (g_disk_wake_event) SetEvent(g_disk_wake_event);
+            }
+            break;
+        case CMD_WAKE_USB_NOW:
+            InterlockedExchange(&g_force_usb_wake_flag, 1);
+            if (g_disk_wake_event) SetEvent(g_disk_wake_event);
             break;
         case CMD_TOGGLE_AUTORUN: {
             int next = !is_autorun_enabled();
@@ -1880,9 +2070,9 @@ static void execute_menu_cmd(UINT cmd) {
                 wb_init(&wb, g_wide_line, 512);
                 wb_wstr(&wb, L"Exported snapshot to:\n");
                 wb_wstr(&wb, g_wide_path);
-                MessageBoxW(g_hwnd, g_wide_line, L"Agent Watchdog v1.0", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+                MessageBoxW(g_hwnd, g_wide_line, L"Agent Watchdog v1.1", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
             } else {
-                MessageBoxW(g_hwnd, L"Failed to write snapshot to Downloads.", L"Agent Watchdog v1.0", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+                MessageBoxW(g_hwnd, L"Failed to write snapshot to Downloads.", L"Agent Watchdog v1.1", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
             }
             break;
         }
@@ -2071,7 +2261,7 @@ static int parse_cli_flags(int* out_version, int* out_snapshot, int* out_has_fil
 
 static int run_snapshot_cli(int has_out_file) {
     cfg_load_from_registry(&g_cfg);
-    poll_disks_into(&g_shared_disks, &g_worker_prev_mask);
+    poll_disks_into(&g_shared_disks, &g_worker_prev_mask, 0);
     sampler_init();
     sampler_tick();
     size_t len = render_snapshot_utf8(g_utf8_out, sizeof(g_utf8_out));
@@ -2105,7 +2295,7 @@ void __stdcall WinMainCRTStartup(void) {
     int flag_ver = 0, flag_snap = 0, flag_out = 0;
     if (parse_cli_flags(&flag_ver, &flag_snap, &flag_out)) {
         if (flag_ver) {
-            static const char ver_str[] = "Agent Watchdog 1.0.0\n";
+            static const char ver_str[] = "Agent Watchdog 1.1.0\n";
             write_stdout_utf8(ver_str, sizeof(ver_str) - 1);
             ExitProcess(0);
         }
@@ -2121,8 +2311,8 @@ void __stdcall WinMainCRTStartup(void) {
     if (h_mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         MessageBoxW(
             NULL,
-            L"Agent Watchdog v1.0 is already running.\nLeft-click the tray icon (or press Ctrl+Alt+End) for Kill Switch; right-click for details.",
-            L"Agent Watchdog v1.0",
+            L"Agent Watchdog v1.1 is already running.\nLeft-click the tray icon (or press Ctrl+Alt+End) for Kill Switch; right-click for details.",
+            L"Agent Watchdog v1.1",
             MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND
         );
         CloseHandle(h_mutex);
@@ -2130,10 +2320,10 @@ void __stdcall WinMainCRTStartup(void) {
     }
 
     cfg_load_from_registry(&g_cfg);
+    InterlockedExchange(&g_keep_usb_awake_flag, g_cfg.keep_usb_awake ? 1 : 0);
+    g_disk_wake_event = CreateEventW(NULL, FALSE, FALSE, NULL);
 
-    // Prime initial disk snapshot before starting isolated 64 KB-stack worker thread
-    poll_disks_into(&g_worker_disks, &g_worker_prev_mask);
-    g_shared_disks = g_worker_disks;
+    // Start isolated 64 KB-stack disk & USB keep-awake worker thread without blocking UI startup
     HANDLE h_disk_thread = CreateThread(
         NULL,
         65536,

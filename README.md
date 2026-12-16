@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://ygong2501.github.io/agent-watchdog/">Development Story</a> ·
-  <a href="https://github.com/ygong2501/agent-watchdog/releases/latest">Download v1.0.0</a>
+  <a href="https://github.com/ygong2501/agent-watchdog/releases/latest">Download v1.1.0</a>
 </p>
 
 ---
@@ -19,10 +19,10 @@
 
 | Item | Result |
 | --- | --- |
-| Single executable | `45,056` bytes (`44.0 KB`) |
-| Zip archive | `24,197` bytes (`23.6 KB`) |
+| Single executable | `47,104` bytes (`46.0 KB`) |
+| Zip archive | `25,361` bytes (`24.8 KB`) |
 | Imported libraries | `KERNEL32.dll`, `USER32.dll`, `GDI32.dll`, `SHELL32.dll`, `ADVAPI32.dll` |
-| Live memory | `~3.08 MB` private commit, `~2.45 MB` active private working set |
+| Live memory | `~3.50 MB` private commit, `~2.84 MB` active private working set |
 
 ## What It Does
 
@@ -31,7 +31,8 @@
 - **Live numbers and alerts**: Draws Antigravity and Claude memory in gigabytes directly on the tray badge. The badge turns red when system processor usage, total memory, or any single group crosses its limit, and turns orange when any non-virtual physical disk drops to `20%` free space or below.
 - **First-class kill switch**: Left-click the tray icon or press `Ctrl + Alt + End` to open the kill switch menu, then press `1` through `4` to stop a group or shut down Windows Subsystem for Linux. Stopping Antigravity child tools keeps the main editor window open.
 - **Built not to crash**: Runs at high process priority using static arrays and 64-bit integer math with zero dynamic heap allocations during each 2-second refresh. Disk polling runs on a separate low-priority thread with a `64 KB` stack behind a non-blocking `SRWLOCK` so sleeping external USB drives never freeze the menu.
-- **Registry preferences**: Alert thresholds persist under `HKCU\Software\AgentWatchdog` and startup registration writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, leaving zero config files on disk.
+- **Active USB disk keep-awake**: Detects USB-attached drives via `IOCTL_STORAGE_QUERY_PROPERTY` (`BusTypeUsb`) and sends a 60-second wake pulse (`IOCTL_STORAGE_CHECK_VERIFY2` plus a hidden write-through auto-deleted probe with `FlushFileBuffers`) on the isolated disk thread so external drives stay awake with zero leftover files. Stored under `HKCU\Software\AgentWatchdog\KeepUsbAwake`, with a manual `Wake USB Disks Now` action in `Preferences`.
+- **Registry preferences**: Alert thresholds and keep-awake settings persist under `HKCU\Software\AgentWatchdog` and startup registration writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, leaving zero config files on disk.
 
 ## Building from Source
 
@@ -41,7 +42,7 @@ Install the Windows SDK and the Visual Studio x64 C toolchain, then run:
 build.bat
 ```
 
-Outputs are written to `dist\AgentWatchdog.exe` and `dist\AgentWatchdog_v1.0.zip`. You can verify imports and take a single snapshot with:
+Outputs are written to `dist\AgentWatchdog.exe` and `dist\AgentWatchdog_v1.1.zip`. You can verify imports and take a single snapshot with:
 
 ```bat
 dist\AgentWatchdog.exe --snapshot --out snapshot.tsv

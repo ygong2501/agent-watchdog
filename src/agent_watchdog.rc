@@ -4,8 +4,8 @@
 1 ICON "agent_watchdog.ico"
 
 1 VERSIONINFO
-FILEVERSION     1,0,0,0
-PRODUCTVERSION  1,0,0,0
+FILEVERSION     1,1,0,0
+PRODUCTVERSION  1,1,0,0
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       0
 FILEOS          VOS_NT_WINDOWS32
@@ -18,11 +18,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "Agent Watchdog"
             VALUE "FileDescription",  "Agent Watchdog - Low-Level Resource Monitor & Kill Switch"
-            VALUE "FileVersion",      "1.0.0"
+            VALUE "FileVersion",      "1.1.0"
             VALUE "InternalName",     "AgentWatchdog.exe"
             VALUE "OriginalFilename", "AgentWatchdog.exe"
             VALUE "ProductName",      "Agent Watchdog"
-            VALUE "ProductVersion",   "1.0.0"
+            VALUE "ProductVersion",   "1.1.0"
         END
     END
     BLOCK "VarFileInfo"
