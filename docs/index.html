@@ -6,473 +6,100 @@
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#e1f0fb">
 <title>Agent Watchdog — Development Story</title>
-<meta name="description" content="How a 44 KB Windows 11 tray resource monitor and kill switch evolved from a 561 KB prototype into zero-CRT C.">
 <link rel="icon" type="image/png" href="./logo.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;700&display=swap">
 <style>
   :root {
     --surface: #e1f0fb;
     --paper: #eefbff;
     --card: #fefbf2;
-    --wash: #fff2d9;
-    --shade: #c4e1f7;
     --line: #bce2ff;
-    --gloss: #9bd1ff;
-    --stroke: #003359;
-    --ink: var(--stroke);
+    --ink: #003359;
     --muted: #4f6d8b;
     --accent: #2c94e4;
-    --accent-shade: #327fda;
-    --accent-dark: #005fb2;
-    --ok: #336b07;
-    --signal: #e8842c;
-    --signal-text: #954b0b;
-    --signal-soft: #fbe9d6;
+    --link: #005fb2;
     --red: #ba3b2e;
-    --red-shade: #9c2d22;
-    --red-soft: #fee9e5;
-    --screen: color-mix(in oklab, var(--stroke) 55%, black);
-    --shadow: inset 0 -4px 0 var(--shade);
-    --shadow-select: 4px 4px 0 var(--shade);
-    --shadow-pop: 6px 6px 0 var(--shade);
-    --t-press: 80ms;
-    --t-state: 140ms;
-    --ease-out: cubic-bezier(0.2, 0, 0.2, 1);
-    --font: "Archivo", "Segoe UI", sans-serif;
-    --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
-    --gutter: 24px;
-    --margin: 32px;
-    --base: 8px;
-    color-scheme: light;
-    font-family: var(--font);
-    color: var(--ink);
-    background: var(--surface);
+    --signal: #954b0b;
   }
 
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
 
   body {
     margin: 0;
-    background:
-      radial-gradient(
-        1300px 950px at -120px -160px,
-        color-mix(in srgb, var(--wash) 90%, transparent),
-        color-mix(in srgb, var(--wash) 0%, transparent) 72%
-      ),
-      var(--surface);
+    background: var(--surface);
     color: var(--ink);
-    font-family: var(--font);
-    font-size: 16px;
-    line-height: 24px;
+    font: 15px/1.65 "Segoe UI", system-ui, -apple-system, sans-serif;
     font-variant-numeric: tabular-nums;
   }
 
-  a { color: var(--accent-dark); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  :focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
-
-  code {
-    font-family: var(--mono);
-    font-size: 0.875em;
-    background: var(--paper);
-    padding: 2px 6px;
-    border-radius: 6px;
-    color: var(--ink);
-  }
-
-  .wrap {
-    max-width: 960px;
+  main {
+    max-width: 680px;
     margin: 0 auto;
-    padding: 0 var(--margin);
+    padding: 48px 24px 64px;
   }
 
-  /* Plain top header in document flow */
-  .site-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--gutter);
-    padding: 24px 0 16px;
-    border-bottom: 1px solid var(--line);
+  a { color: var(--link); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+  code, pre {
+    font-family: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+    font-size: 13px;
   }
-  .brand {
-    display: inline-flex;
+  code {
+    background: var(--paper);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  .title-row {
+    display: flex;
     align-items: center;
     gap: 12px;
-    font-weight: 700;
-    color: var(--ink);
+    margin-bottom: 12px;
   }
-  .brand img {
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-  }
-  .navlinks {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 20px;
-    font-size: 14px;
-  }
-  .navlinks a {
-    color: var(--muted);
-    font-weight: 700;
-  }
-  .navlinks a:hover {
-    color: var(--ink);
-    text-decoration: none;
-  }
-
-  /* Hero */
-  .hero {
-    padding: 48px 0 40px;
-    border-bottom: 1px solid var(--line);
-  }
-  .hero-grid {
-    display: grid;
-    grid-template-columns: 80px 1fr;
-    gap: var(--gutter);
-    align-items: start;
-  }
-  .hero-logo {
-    width: 80px;
-    height: 80px;
-    border-radius: 16px;
-    box-shadow: var(--shadow-select);
-  }
-  .kicker {
-    margin: 0 0 8px;
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--muted);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+  .title-row img {
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
   }
   h1 {
-    margin: 0 0 12px;
-    font-size: clamp(28px, 4vw, 38px);
-    line-height: 1.15;
-    font-weight: 700;
+    margin: 0;
+    font-size: 26px;
+    line-height: 1.2;
   }
-  .lead {
-    margin: 0 0 24px;
-    color: var(--muted);
-    max-width: 64ch;
-  }
-
-  /* Tactile unoutlined buttons */
-  .cta-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-  }
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 10px 18px 12px;
-    border: 0;
-    border-radius: 10px;
-    font-size: 15px;
-    font-weight: 700;
-    background: var(--card);
-    color: var(--ink);
-    box-shadow: var(--shadow);
-    cursor: pointer;
-    transition:
-      transform var(--t-state) var(--ease-out),
-      background-color var(--t-state) var(--ease-out),
-      box-shadow var(--t-state) var(--ease-out);
-  }
-  .btn:hover {
-    text-decoration: none;
-    background: var(--wash);
-  }
-  .btn:active {
-    transform: scale(0.98);
-    transition-duration: var(--t-press);
-  }
-  .btn-primary {
-    background: var(--accent);
-    color: var(--card);
-    box-shadow: inset 0 -4px 0 var(--accent-dark);
-  }
-  .btn-primary:hover {
-    background: var(--accent-shade);
-  }
-
-  /* Editorial spec strip instead of card grid */
-  .spec-strip {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px 32px;
-    margin-top: 32px;
-    padding: 16px 0;
-    border-top: 1px solid var(--line);
-    border-bottom: 1px solid var(--line);
-  }
-  .spec-item {
-    display: flex;
-    flex-direction: column;
-  }
-  .spec-label {
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--muted);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-  .spec-value {
-    font-size: 18px;
-    font-weight: 700;
-    color: var(--ink);
-  }
-  .spec-sub {
-    font-size: 13px;
+  .summary {
+    margin: 0 0 18px;
     color: var(--muted);
   }
 
-  /* Sections */
-  section.block {
-    padding: 48px 0;
-    border-bottom: 1px solid var(--line);
-  }
-  section.block:last-of-type {
-    border-bottom: 0;
-  }
-  h2 {
-    margin: 0 0 8px;
-    font-size: 24px;
-    line-height: 1.25;
-    font-weight: 700;
-  }
-  .sec-intro {
-    margin: 0 0 24px;
-    color: var(--muted);
-    max-width: 66ch;
-  }
-
-  /* Unoutlined paper panel */
-  .paper-panel {
-    background: var(--paper);
-    border-radius: 12px;
-    padding: 24px;
-  }
-
-  /* Tactile tabs */
-  .sim-controls {
+  .actions {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
-    margin-bottom: 20px;
+    margin-bottom: 36px;
   }
-  .sim-btn {
-    padding: 8px 14px 11px;
-    border: 0;
-    border-radius: 10px;
+  .actions a {
+    display: inline-block;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
     background: var(--card);
     color: var(--ink);
-    font-size: 14px;
-    font-weight: 700;
-    box-shadow: var(--shadow);
   }
-  .sim-btn:hover:not(.active) {
-    background: var(--wash);
-  }
-  .sim-btn.active {
-    background: var(--stroke);
+  .actions a.primary {
+    background: var(--accent);
     color: var(--card);
-    box-shadow: var(--shadow-select);
   }
-  .sim-btn[data-mode="red"].active {
-    background: var(--red);
-    color: var(--card);
-    box-shadow: 4px 4px 0 var(--red-soft);
-  }
-  .sim-btn[data-mode="orange"].active {
-    background: var(--signal);
-    color: var(--card);
-    box-shadow: 4px 4px 0 var(--signal-soft);
-  }
+  .actions a:hover { text-decoration: none; }
 
-  /* Dark --screen reserved strictly for simulated Windows 11 taskbar */
-  .sim-stage {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 20px;
-    align-items: end;
-  }
-  .win-desk {
-    background: var(--screen);
-    border-radius: 12px;
-    padding: 20px 16px 14px;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 12px;
-    box-shadow: var(--shadow-pop);
-  }
-  .win-tooltip {
-    background: #1d2532;
-    border: 1px solid #354356;
-    border-radius: 8px;
-    padding: 10px 14px;
-    font-family: var(--mono);
-    font-size: 12.5px;
-    line-height: 1.55;
-    color: #f8fafc;
-    white-space: pre;
-    width: 100%;
-    overflow-x: auto;
-  }
-  .win-taskbar {
-    width: 100%;
-    height: 44px;
-    background: #141a24;
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 14px;
-    padding: 0 14px;
-    font-size: 12px;
-    color: #cbd5e1;
-  }
-  .tray-badge {
-    width: 32px;
-    height: 32px;
-    border-radius: 4px;
-    border: 1px solid #475569;
-    background: #151922;
-    color: #f1f5f9;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    padding: 2px 3px;
-    font-weight: 700;
-    font-size: 10px;
-    line-height: 11px;
-    cursor: pointer;
-    user-select: none;
-  }
-  .tray-badge .divider { height: 1px; background: #293244; margin: 0 -3px; }
-  .tray-badge .row { display: flex; justify-content: space-between; align-items: center; }
-  .tray-badge .k { color: #94a3b8; font-size: 9px; }
-  .tray-badge.red { background: #dc2626; border-color: #fca5a5; color: #ffffff; }
-  .tray-badge.red .divider { background: #991b1b; }
-  .tray-badge.red .k { color: #ffffff; }
-  .tray-badge.orange { background: #d97706; border-color: #fdba74; color: #ffffff; }
-  .tray-badge.orange .divider { background: #92400e; }
-  .tray-badge.orange .k { color: #ffffff; }
-  .tray-clock { text-align: right; font-size: 11px; line-height: 1.25; color: #e2e8f0; }
-
-  .kill-menu {
-    background: var(--screen);
-    border-radius: 12px;
-    padding: 8px 0;
-    font-size: 13px;
-    color: #f8fafc;
-    box-shadow: var(--shadow-pop);
-  }
-  .km-item { padding: 6px 14px; display: flex; justify-content: space-between; gap: 12px; }
-  .km-head { color: #94a3b8; font-size: 12px; font-weight: 700; }
-  .km-alert { color: #fecaca; font-weight: 700; background: rgba(186, 59, 46, 0.35); }
-  .km-sep { height: 1px; background: #2d3849; margin: 4px 10px; }
-  .km-num { font-family: var(--mono); color: #cbd5e1; font-size: 12px; }
-
-  /* Two-column numbered editorial steps */
-  .steps-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .step-row {
-    display: grid;
-    grid-template-columns: 72px 1fr;
-    gap: var(--gutter);
-    padding: 20px 0;
+  h2 {
+    margin: 36px 0 12px;
+    padding-top: 20px;
     border-top: 1px solid var(--line);
-  }
-  .step-row:last-child {
-    border-bottom: 1px solid var(--line);
-  }
-  .step-num {
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--muted);
-    padding-top: 2px;
-  }
-  .step-body h3 {
-    margin: 0 0 8px;
     font-size: 18px;
-    line-height: 1.35;
-    font-weight: 700;
-  }
-  .step-body p {
-    margin: 8px 0 0;
-    color: var(--ink);
-  }
-  .tag-discard {
-    display: inline-block;
-    margin-bottom: 8px;
-    padding: 2px 8px;
-    border-radius: 6px;
-    background: var(--red-soft);
-    color: var(--red-shade);
-    font-size: 12px;
-    font-weight: 700;
-  }
-  .tag-keep {
-    display: inline-block;
-    margin-bottom: 8px;
-    padding: 2px 8px;
-    border-radius: 6px;
-    background: var(--signal-soft);
-    color: var(--signal-text);
-    font-size: 12px;
-    font-weight: 700;
   }
 
-  /* Footprint bars on --paper */
-  .compare-bars {
-    display: grid;
-    gap: 20px;
-  }
-  .bar-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    font-size: 14px;
-    font-weight: 700;
-    margin-bottom: 8px;
-  }
-  .bar-head .delta {
-    color: var(--accent-dark);
-  }
-  .bar-row {
-    display: grid;
-    grid-template-columns: 180px 1fr 78px;
-    gap: 12px;
-    align-items: center;
-    margin-bottom: 6px;
-    font-size: 13px;
-  }
-  .bar-lbl { color: var(--muted); font-weight: 700; }
-  .bar-track {
-    background: var(--surface);
-    height: 18px;
-    border-radius: 6px;
-    overflow: hidden;
-  }
-  .bar-fill { height: 100%; border-radius: 6px; }
-  .bar-old { background: var(--shade); }
-  .bar-new { background: var(--accent); }
-  .bar-val { text-align: right; font-family: var(--mono); font-size: 12.5px; font-weight: 700; }
-
-  /* Plain editorial tables */
-  .table-wrap { overflow-x: auto; margin-top: 24px; }
   table {
     width: 100%;
     border-collapse: collapse;
@@ -480,472 +107,114 @@
   }
   th, td {
     text-align: left;
-    padding: 10px 12px 10px 0;
+    padding: 8px 12px 8px 0;
     border-bottom: 1px solid var(--line);
     vertical-align: top;
   }
   th {
     color: var(--muted);
-    font-size: 12.5px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    font-weight: 600;
+    width: 130px;
   }
-  td.mono { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
-  .status-ok { color: var(--ok); font-weight: 700; }
 
-  /* Terminal verification block inside --screen */
+  ol {
+    margin: 0;
+    padding-left: 20px;
+  }
+  li {
+    margin-bottom: 14px;
+  }
+  li strong {
+    color: var(--ink);
+  }
+
+  ul {
+    margin: 0;
+    padding-left: 20px;
+  }
+  ul li {
+    margin-bottom: 8px;
+  }
+
+  .alert-red { color: var(--red); font-weight: 600; }
+  .alert-orange { color: var(--signal); font-weight: 600; }
+
   pre {
     margin: 0;
-    background: var(--screen);
-    color: #f8fafc;
-    border-radius: 12px;
-    padding: 18px 20px;
+    padding: 14px 16px;
+    border-radius: 8px;
+    background: var(--paper);
     overflow-x: auto;
-    font-family: var(--mono);
-    font-size: 13px;
-    line-height: 1.65;
-    box-shadow: var(--shadow-pop);
+    line-height: 1.6;
   }
 
   footer {
-    padding: 28px 0 48px;
+    margin-top: 40px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
     color: var(--muted);
     font-size: 13px;
-    display: flex;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 12px;
-  }
-
-  @media (max-width: 780px) {
-    .hero-grid, .sim-stage, .step-row { grid-template-columns: 1fr; }
-    .bar-row { grid-template-columns: 1fr; gap: 4px; }
-    .bar-val { text-align: left; }
-    .navlinks { display: none; }
   }
 </style>
 </head>
 <body>
+<main>
+  <div class="title-row">
+    <img src="./logo.png" alt="Agent Watchdog">
+    <h1>Agent Watchdog</h1>
+  </div>
+  <p class="summary">
+    A 44 KB Windows 11 tray monitor and kill switch for Antigravity, Claude Code, standalone terminals, and WSL.
+  </p>
+  <div class="actions">
+    <a class="primary" href="https://github.com/ygong2501/agent-watchdog/releases/latest">Download v1.0.0</a>
+    <a href="https://github.com/ygong2501/agent-watchdog">Source on GitHub</a>
+  </div>
 
-<div class="wrap">
-  <header class="site-header">
-    <a class="brand" href="https://github.com/ygong2501/agent-watchdog">
-      <img src="./logo.png" alt="Agent Watchdog">
-      <span>Agent Watchdog</span>
-    </a>
-    <nav class="navlinks" aria-label="Sections">
-      <a href="#preview">Tray</a>
-      <a href="#decisions">Decisions</a>
-      <a href="#footprint">Footprint</a>
-      <a href="#verify">Verify</a>
-      <a href="https://github.com/ygong2501/agent-watchdog">GitHub ↗</a>
-    </nav>
-  </header>
+  <h2>Footprint</h2>
+  <table>
+    <tbody>
+      <tr><th>Executable</th><td>45,056 bytes (44.0 KB), down from 574,976 bytes</td></tr>
+      <tr><th>Zip archive</th><td>24,197 bytes (23.6 KB), no UPX or packers</td></tr>
+      <tr><th>Imports</th><td><code>KERNEL32.dll</code>, <code>USER32.dll</code>, <code>GDI32.dll</code>, <code>SHELL32.dll</code>, <code>ADVAPI32.dll</code> (zero CRT)</td></tr>
+      <tr><th>Memory</th><td>2.45 MB active private working set / 3.08 MB private commit (GDI 15, USER 7 flat)</td></tr>
+    </tbody>
+  </table>
 
-  <main>
-    <section class="hero">
-      <div class="hero-grid">
-        <img class="hero-logo" src="./logo.png" alt="Agent Watchdog Logo">
-        <div>
-          <p class="kicker">Windows 11 System Tray Watchdog · v1.0.0</p>
-          <h1>From a 561 KB Prototype to a 44 KB Zero-CRT Tool</h1>
-          <p class="lead">
-            Running Antigravity, Claude Code, standalone shells, and Windows Subsystem for Linux on one machine can let a runaway process consume gigabytes of memory and lock up the desktop. Agent Watchdog stays in the Windows 11 taskbar to report group memory and disk usage, with a left-click kill switch that stays responsive under heavy load.
-          </p>
-          <div class="cta-row">
-            <a class="btn btn-primary" href="https://github.com/ygong2501/agent-watchdog/releases/latest">Download v1.0.0</a>
-            <a class="btn" href="https://github.com/ygong2501/agent-watchdog">View Repository</a>
-          </div>
-        </div>
-      </div>
+  <h2>How it got here</h2>
+  <ol>
+    <li>
+      <strong>Direct process table.</strong> Startup resolves <code>NtQuerySystemInformation</code> from <code>ntdll.dll</code> and reads all processes in one syscall instead of launching PowerShell. Walking parent process IDs and creation times assigns each process to one bucket (<code>WSL</code>, <code>Antigravity</code>, <code>Claude</code>, or standalone <code>Terminals</code>) with zero double-counting.
+    </li>
+    <li>
+      <strong>Outer taskbar.</strong> After calling <code>Shell_NotifyIconW</code>, the tool sets <code>IsPromoted = 1</code> in <code>NotifyIconSettings</code> so memory numbers stay visible on the main Windows 11 taskbar instead of hiding behind the overflow chevron.
+    </li>
+    <li>
+      <strong>Deleted UI.</strong> Early prototypes tried three tray icons, a custom dark flyout window, and color-coded owner-drawn menus using undocumented <code>uxtheme.dll</code> ordinals. All three were deleted in favor of a monochrome numeric badge (<span class="alert-red">red</span> or <span class="alert-orange">orange</span> only on alerts), a four-line tooltip, and standard Windows text menus.
+    </li>
+    <li>
+      <strong>Crash resistance.</strong> Runs at high priority with static pre-allocated tables so two-second refreshes perform zero heap allocations and use 64-bit integer math only. Disk polling runs every 30 seconds on a separate <code>64 KB</code>-stack thread behind a non-blocking <code>SRWLOCK</code> so sleeping USB drives never freeze the kill switch.
+    </li>
+    <li>
+      <strong>561 KB to 44 KB.</strong> Rewrote the crate-free Rust build in pure C with <code>/NODEFAULTLIB</code> (<code>WinMainCRTStartup</code>) and replaced the <code>300 KB</code> uncompressed bitmap icon with a <code>9.7 KB</code> indexed-PNG <code>.ico</code>. Avoided UPX to prevent scanner false positives, and avoided <code>EmptyWorkingSet</code> so kill switch pages stay resident in RAM alongside the <code>~1.8 MB</code> Windows baseline loaded behind <code>SHELL32.dll</code>.
+    </li>
+  </ol>
 
-      <div class="spec-strip">
-        <div class="spec-item">
-          <span class="spec-label">Executable</span>
-          <span class="spec-value">44.0 KB</span>
-          <span class="spec-sub">45,056 bytes, no UPX</span>
-        </div>
-        <div class="spec-item">
-          <span class="spec-label">Zip Archive</span>
-          <span class="spec-value">23.6 KB</span>
-          <span class="spec-sub">24,197 bytes</span>
-        </div>
-        <div class="spec-item">
-          <span class="spec-label">System Imports</span>
-          <span class="spec-value">5 DLLs</span>
-          <span class="spec-sub">Zero C runtime</span>
-        </div>
-        <div class="spec-item">
-          <span class="spec-label">Private Working Set</span>
-          <span class="spec-value">2.45 MB</span>
-          <span class="spec-sub">3.08 MB private commit</span>
-        </div>
-      </div>
-    </section>
+  <h2>Controls</h2>
+  <ul>
+    <li><strong>Hover</strong>: four-line summary (<code>Sys</code>, <code>Agent</code>, <code>Shell</code>, <code>Disk</code>).</li>
+    <li><strong>Left-click or <code>Ctrl+Alt+End</code></strong>: kill switch menu (press <code>1</code>–<code>4</code> to stop a group; keeps the Antigravity main window open).</li>
+    <li><strong>Right-click</strong>: per-group and per-disk numbers plus <code>Preferences</code> (persisted in <code>HKCU\Software\AgentWatchdog</code>).</li>
+  </ul>
 
-    <section id="preview" class="block">
-      <h2>System Tray Replica</h2>
-      <p class="sec-intro">
-        Switch between normal load, red system alerts, and orange disk alerts to inspect the taskbar badge, aligned tooltip, and left-click kill switch menu.
-      </p>
-
-      <div class="paper-panel">
-        <div class="sim-controls" role="tablist" aria-label="Tray alert states">
-          <button class="sim-btn active" type="button" data-mode="normal">Normal load</button>
-          <button class="sim-btn" type="button" data-mode="red">Red alert (CPU, RAM, or group limit)</button>
-          <button class="sim-btn" type="button" data-mode="orange">Orange alert (Disk free &lt;= 20%)</button>
-        </div>
-
-        <div class="sim-stage">
-          <div class="win-desk">
-            <div class="win-tooltip" id="sim-tooltip"></div>
-            <div class="win-taskbar">
-              <span style="color:#94a3b8;">^</span>
-              <span>ENG</span>
-              <div class="tray-badge" id="sim-badge" title="Click to cycle states">
-                <div class="row"><span class="k">A</span><span id="sim-agy">1.4</span></div>
-                <div class="divider"></div>
-                <div class="row"><span class="k">C</span><span id="sim-cld">2.5</span></div>
-              </div>
-              <div class="tray-clock">21:40<br>15-Dec-26</div>
-            </div>
-          </div>
-
-          <div class="kill-menu" id="sim-menu"></div>
-        </div>
-      </div>
-    </section>
-
-    <section id="decisions" class="block">
-      <h2>Engineering Decisions</h2>
-      <p class="sec-intro">
-        Every change solved a concrete problem encountered during testing or stripped out UI layers that added failure modes.
-      </p>
-
-      <ol class="steps-list">
-        <li class="step-row">
-          <div class="step-num">01 / Kernel</div>
-          <div class="step-body">
-            <h3>Querying the process table directly without double-counting</h3>
-            <p>
-              Launching PowerShell or WMI every two seconds would turn the watchdog into a noticeable background load source. Instead, startup binds <code>NtQuerySystemInformation</code> from <code>ntdll.dll</code> and pulls process IDs, parent IDs, creation times, processor times, and private commit bytes in one syscall.
-            </p>
-            <p>
-              Each process walks its parent chain while checking that parent creation time precedes the child. Buckets are assigned in fixed order—Windows Subsystem for Linux first, then Antigravity and Claude, then standalone terminals—so a terminal opened by an agent is never counted twice. Child processes under Antigravity are tracked separately so stopping runaway tools keeps the main editor window open.
-            </p>
-          </div>
-        </li>
-
-        <li class="step-row">
-          <div class="step-num">02 / Tray</div>
-          <div class="step-body">
-            <h3>Promoting the icon onto the main Windows 11 taskbar</h3>
-            <p>
-              Windows 11 hides new tray icons behind the overflow chevron by default. After calling <code>Shell_NotifyIconW</code>, the watchdog scans <code>HKCU\Control Panel\NotifyIconSettings</code> for entries matching its own path, sets <code>IsPromoted</code> to <code>1</code>, and broadcasts <code>TraySettings</code>. Handling <code>TaskbarCreated</code> restores the badge if Explorer restarts.
-            </p>
-          </div>
-        </li>
-
-        <li class="step-row">
-          <div class="step-num">03 / UI</div>
-          <div class="step-body">
-            <span class="tag-discard">Three UI prototypes removed</span>
-            <h3>Discarding custom popups and color-coded owner-drawn menus</h3>
-            <p>
-              Early builds tested three separate tray icons, then a custom borderless GDI flyout window, and then color-coded owner-drawn menus backed by undocumented <code>uxtheme.dll</code> ordinals. Each step added handle management and theme compatibility risk.
-            </p>
-            <p>
-              All custom popups, colors, and owner-drawn menu hooks were removed. Only a plain numeric badge (turning red or orange solely for global alerts), a figure-space-aligned four-line tooltip, and standard Windows text menus remain, with threshold and startup settings isolated inside a <code>Preferences</code> submenu.
-            </p>
-          </div>
-        </li>
-
-        <li class="step-row">
-          <div class="step-num">04 / Uptime</div>
-          <div class="step-body">
-            <span class="tag-keep">Hot pages kept in RAM</span>
-            <h3>Zero heap allocations per tick and non-blocking disk polling</h3>
-            <p>
-              To stay responsive when another tool exhausts memory or CPU, the process runs at <code>HIGH_PRIORITY_CLASS</code> with the message thread at <code>THREAD_PRIORITY_HIGHEST</code>. Process slots, open-addressed hash tables, and wide text buffers live in static memory so every two-second tick makes zero dynamic heap allocations.
-            </p>
-            <p>
-              The <code>NtQuerySystemInformation</code> buffer grows via <code>VirtualAlloc</code> when needed and safely skips a tick on allocation failure instead of exiting. All calculations use 64-bit integers with no floating-point instructions. Disk polling runs every 30 seconds on a separate low-priority thread with a <code>64 KB</code> stack behind a non-blocking <code>SRWLOCK</code>, preventing sleeping external drives from stalling the kill switch.
-            </p>
-          </div>
-        </li>
-
-        <li class="step-row">
-          <div class="step-num">05 / Shrink</div>
-          <div class="step-body">
-            <h3>Rewriting in zero-CRT C and compressing the 256×256 logo frame</h3>
-            <p>
-              The first release in crate-free Rust still measured <code>561.5 KB</code> on disk and <code>5.54 MB</code> in memory: an uncompressed <code>256×256</code> bitmap frame in the icon accounted for <code>300 KB</code>, and the static runtime accounted for another <code>256 KB</code>.
-            </p>
-            <p>
-              Rewriting in pure C with <code>/NODEFAULTLIB</code> and entry point <code>WinMainCRTStartup</code> removed the C runtime completely. Re-encoding the <code>256×256</code> logo frame as a 64-color indexed PNG inside the <code>.ico</code> resource brought the icon down to <code>9.7 KB</code> while keeping <code>16×16</code> and <code>32×32</code> bitmaps intact. Executable packers such as UPX were avoided to keep shared code pages and prevent false scanner flags.
-            </p>
-          </div>
-        </li>
-      </ol>
-    </section>
-
-    <section id="footprint" class="block">
-      <h2>Measured Size and Memory</h2>
-      <p class="sec-intro">
-        All figures were collected on the same Windows 11 desktop. Working-set trimming APIs are deliberately omitted so Kill Switch pages stay resident in RAM.
-      </p>
-
-      <div class="paper-panel compare-bars">
-        <div>
-          <div class="bar-head">
-            <span>Single executable (unpacked)</span>
-            <span class="delta">574,976 B -> 45,056 B</span>
-          </div>
-          <div class="bar-row">
-            <span class="bar-lbl">Rust (no crates)</span>
-            <div class="bar-track"><div class="bar-fill bar-old" style="width:100%"></div></div>
-            <span class="bar-val">561.5 KB</span>
-          </div>
-          <div class="bar-row">
-            <span class="bar-lbl">Zero-CRT C</span>
-            <div class="bar-track"><div class="bar-fill bar-new" style="width:8%"></div></div>
-            <span class="bar-val">44.0 KB</span>
-          </div>
-        </div>
-
-        <div>
-          <div class="bar-head">
-            <span>Embedded resources (`.rsrc`)</span>
-            <span class="delta">307,200 B -> 10,828 B</span>
-          </div>
-          <div class="bar-row">
-            <span class="bar-lbl">Raw bitmap ICO</span>
-            <div class="bar-track"><div class="bar-fill bar-old" style="width:54%"></div></div>
-            <span class="bar-val">300.0 KB</span>
-          </div>
-          <div class="bar-row">
-            <span class="bar-lbl">Indexed PNG in ICO</span>
-            <div class="bar-track"><div class="bar-fill bar-new" style="width:4%"></div></div>
-            <span class="bar-val">10.6 KB</span>
-          </div>
-        </div>
-
-        <div>
-          <div class="bar-head">
-            <span>Private commit (`PrivateMemorySize64`)</span>
-            <span class="delta">5,668 KB -> 3,156 KB</span>
-          </div>
-          <div class="bar-row">
-            <span class="bar-lbl">Rust + 2 MB buffer</span>
-            <div class="bar-track"><div class="bar-fill bar-old" style="width:85%"></div></div>
-            <span class="bar-val">5.54 MB</span>
-          </div>
-          <div class="bar-row">
-            <span class="bar-lbl">Zero-CRT C</span>
-            <div class="bar-track"><div class="bar-fill bar-new" style="width:47%"></div></div>
-            <span class="bar-val">3.08 MB</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Memory region</th>
-              <th>Size</th>
-              <th>Reason</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>SHELL32.dll</code> dependency floor (25 Windows DLLs)</td>
-              <td class="mono">~1.8 MB</td>
-              <td>Mapped automatically by Windows when invoking <code>Shell_NotifyIconW</code></td>
-            </tr>
-            <tr>
-              <td>Static lookup tables and <code>NtQuerySystemInformation</code> buffer</td>
-              <td class="mono">~760 KB</td>
-              <td>Allocated once so two-second refreshes perform zero heap allocations</td>
-            </tr>
-            <tr>
-              <td>Active private working set</td>
-              <td class="mono">2.45 MB</td>
-              <td>No working-set eviction so hotkey and click handlers stay paged in RAM</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="verify" class="block">
-      <h2>Verification Commands</h2>
-      <p class="sec-intro">
-        Inspect sections, imported DLLs, and a live snapshot directly with Visual Studio tools and the binary itself:
-      </p>
-
-<pre>dumpbin /summary AgentWatchdog.exe
+  <h2>Verify</h2>
+  <pre>dumpbin /summary AgentWatchdog.exe
 dumpbin /imports AgentWatchdog.exe | findstr /i ".dll"
-AgentWatchdog.exe --snapshot --out snapshot.tsv
-dir AgentWatchdog.exe AgentWatchdog_v1.0.zip</pre>
-
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Check</th>
-              <th>Observed result</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>dumpbin /imports</code></td>
-              <td class="mono">KERNEL32.dll, USER32.dll, GDI32.dll, SHELL32.dll, ADVAPI32.dll</td>
-              <td><span class="status-ok">Pass</span></td>
-            </tr>
-            <tr>
-              <td><code>dumpbin /summary</code></td>
-              <td class="mono">.text (with .rdata), .data, .pdata, .idata, .rsrc, .reloc</td>
-              <td><span class="status-ok">Pass</span></td>
-            </tr>
-            <tr>
-              <td>Repeated 2-second sampling</td>
-              <td class="mono">PrivateCommit 3,156 KB, WorkingSetPrivate 2,512 KB, GDI 15, USER 7</td>
-              <td><span class="status-ok">Flat</span></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </main>
+AgentWatchdog.exe --snapshot --out snapshot.tsv</pre>
 
   <footer>
-    <span>Agent Watchdog v1.0.0 · MIT License · Yikang Gong</span>
-    <a href="https://github.com/ygong2501/agent-watchdog">github.com/ygong2501/agent-watchdog</a>
+    MIT License · Yikang Gong · <a href="https://github.com/ygong2501/agent-watchdog">github.com/ygong2501/agent-watchdog</a>
   </footer>
-</div>
-
-<script>
-(function () {
-  var modes = {
-    normal: {
-      agy: "1.4",
-      cld: "2.5",
-      cls: "",
-      tip:
-        "Sys   CPU \u20079% | RAM 23% (30G)\n" +
-        "Agent AGY 1.4G | CLD 2.5G\n" +
-        "Shell TRM \u200797M | WSL 7M\n" +
-        "Disk  F: 63% | Free 689G",
-      menu: [
-        { text: "KILL SWITCH (Press 1-4)", head: true },
-        { sep: true },
-        { text: "[1] Kill Claude Family", right: "2.50 GB (27 procs)" },
-        { text: "[2] Kill Antigravity Tools", right: "0.95 GB (17 procs, keeps window)" },
-        { text: "[3] Kill Standalone Terminals", right: "97 MB (17 procs)" },
-        { text: "[4] Shutdown WSL", right: "7 MB (1 procs)" },
-        { sep: true },
-        { text: "[9] Kill All (Confirm)", right: "" }
-      ]
-    },
-    red: {
-      agy: "1.5",
-      cld: "9.8",
-      cls: "red",
-      tip:
-        "[RED] CPU 89% | RAM 34% (43G)\n" +
-        "Agent AGY 1.5G | CLD 9.8G\n" +
-        "Shell TRM 120M | WSL 18M\n" +
-        "Disk  F: 63% | Free 689G",
-      menu: [
-        { text: "KILL SWITCH (Press 1-4)", head: true },
-        { sep: true },
-        { text: "[!] Kill Over-Limit Families", right: "Free 9.80 GB", alert: true },
-        { text: "[1] Kill Claude Family", right: "9.80 GB (41 procs)" },
-        { text: "[2] Kill Antigravity Tools", right: "1.02 GB (18 procs, keeps window)" },
-        { text: "[3] Kill Standalone Terminals", right: "120 MB (17 procs)" },
-        { text: "[4] Shutdown WSL", right: "18 MB (1 procs)" },
-        { sep: true },
-        { text: "[9] Kill All (Confirm)", right: "" }
-      ]
-    },
-    orange: {
-      agy: "1.4",
-      cld: "2.5",
-      cls: "orange",
-      tip:
-        "[DSK] CPU 12% | RAM 24% (31G)\n" +
-        "Agent AGY 1.4G | CLD 2.5G\n" +
-        "Shell TRM \u200797M | WSL 7M\n" +
-        "Disk  F: 84% | Free 298G",
-      menu: [
-        { text: "KILL SWITCH (Press 1-4)", head: true },
-        { sep: true },
-        { text: "[1] Kill Claude Family", right: "2.50 GB (27 procs)" },
-        { text: "[2] Kill Antigravity Tools", right: "0.95 GB (17 procs, keeps window)" },
-        { text: "[3] Kill Standalone Terminals", right: "97 MB (17 procs)" },
-        { text: "[4] Shutdown WSL", right: "7 MB (1 procs)" },
-        { sep: true },
-        { text: "[9] Kill All (Confirm)", right: "" }
-      ]
-    }
-  };
-
-  var buttons = document.querySelectorAll(".sim-btn");
-  var badge = document.getElementById("sim-badge");
-  var agyEl = document.getElementById("sim-agy");
-  var cldEl = document.getElementById("sim-cld");
-  var tipEl = document.getElementById("sim-tooltip");
-  var menuEl = document.getElementById("sim-menu");
-
-  function render(modeName) {
-    var d = modes[modeName] || modes.normal;
-    agyEl.textContent = d.agy;
-    cldEl.textContent = d.cld;
-    badge.className = "tray-badge" + (d.cls ? (" " + d.cls) : "");
-    tipEl.textContent = d.tip;
-
-    menuEl.innerHTML = "";
-    d.menu.forEach(function (item) {
-      var el = document.createElement("div");
-      if (item.sep) {
-        el.className = "km-sep";
-      } else {
-        el.className = "km-item" + (item.head ? " km-head" : "") + (item.alert ? " km-alert" : "");
-        var left = document.createElement("span");
-        left.textContent = item.text;
-        el.appendChild(left);
-        if (item.right) {
-          var right = document.createElement("span");
-          right.className = "km-num";
-          right.textContent = item.right;
-          el.appendChild(right);
-        }
-      }
-      menuEl.appendChild(el);
-    });
-
-    buttons.forEach(function (b) {
-      b.classList.toggle("active", b.getAttribute("data-mode") === modeName);
-    });
-  }
-
-  buttons.forEach(function (b) {
-    b.addEventListener("click", function () {
-      render(b.getAttribute("data-mode"));
-    });
-  });
-
-  badge.addEventListener("click", function () {
-    var order = ["normal", "red", "orange"];
-    var cur = document.querySelector(".sim-btn.active").getAttribute("data-mode");
-    render(order[(order.indexOf(cur) + 1) % order.length]);
-  });
-
-  render("normal");
-})();
-</script>
+</main>
 </body>
 </html>
