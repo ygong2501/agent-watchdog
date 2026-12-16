@@ -5,20 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#e1f0fb">
-<title>Agent Watchdog — Development Story</title>
+<title>Agent Watchdog — Architecture &amp; Evolution</title>
 <link rel="icon" type="image/png" href="./logo.png">
 <style>
   :root {
     --surface: #e1f0fb;
     --paper: #eefbff;
     --card: #fefbf2;
+    --wash: #fff2d9;
+    --shade: #c4e1f7;
     --line: #bce2ff;
     --ink: #003359;
     --muted: #4f6d8b;
     --accent: #2c94e4;
     --link: #005fb2;
+    --ok: #336b07;
+    --signal: #e8842c;
+    --signal-text: #954b0b;
+    --signal-soft: #fbe9d6;
     --red: #ba3b2e;
-    --signal: #954b0b;
+    --red-soft: #fee9e5;
   }
 
   * { box-sizing: border-box; }
@@ -27,14 +33,14 @@
     margin: 0;
     background: var(--surface);
     color: var(--ink);
-    font: 15px/1.65 "Segoe UI", system-ui, -apple-system, sans-serif;
+    font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
     font-variant-numeric: tabular-nums;
   }
 
   main {
-    max-width: 680px;
+    max-width: 920px;
     margin: 0 auto;
-    padding: 48px 24px 64px;
+    padding: 36px 24px 56px;
   }
 
   a { color: var(--link); text-decoration: none; }
@@ -43,178 +49,824 @@
 
   code, pre {
     font-family: "Cascadia Mono", "Consolas", ui-monospace, monospace;
-    font-size: 13px;
-  }
-  code {
-    background: var(--paper);
-    padding: 1px 5px;
-    border-radius: 4px;
+    font-size: 12.5px;
   }
 
-  .title-row {
+  /* Compact top bar */
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  .brand {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-bottom: 12px;
   }
-  .title-row img {
-    width: 36px;
-    height: 36px;
-    border-radius: 8px;
-  }
-  h1 {
-    margin: 0;
-    font-size: 26px;
-    line-height: 1.2;
-  }
-  .summary {
-    margin: 0 0 18px;
-    color: var(--muted);
-  }
+  .brand img { width: 38px; height: 38px; border-radius: 8px; }
+  .brand h1 { margin: 0; font-size: 22px; line-height: 1.2; }
+  .brand p { margin: 2px 0 0; font-size: 13.5px; color: var(--muted); }
 
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 36px;
+    gap: 8px;
   }
-  .actions a {
+  .btn {
     display: inline-block;
-    padding: 8px 14px;
+    padding: 7px 14px;
     border-radius: 8px;
-    font-size: 14px;
-    font-weight: 600;
+    border: 1px solid var(--line);
     background: var(--card);
     color: var(--ink);
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
   }
-  .actions a.primary {
+  .btn:hover { background: var(--wash); text-decoration: none; }
+  .btn.primary {
     background: var(--accent);
+    border-color: var(--accent);
     color: var(--card);
   }
-  .actions a:hover { text-decoration: none; }
+  .btn.primary:hover { background: var(--link); border-color: var(--link); }
 
-  h2 {
-    margin: 36px 0 12px;
-    padding-top: 20px;
-    border-top: 1px solid var(--line);
-    font-size: 18px;
-  }
-
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 14px;
-  }
-  th, td {
-    text-align: left;
-    padding: 8px 12px 8px 0;
-    border-bottom: 1px solid var(--line);
-    vertical-align: top;
-  }
-  th {
+  .stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    padding: 12px 0;
+    font-size: 13px;
     color: var(--muted);
-    font-weight: 600;
-    width: 130px;
+    border-bottom: 1px solid var(--line);
+  }
+  .stats strong { color: var(--ink); }
+
+  /* Diagram sections */
+  section {
+    margin-top: 28px;
+  }
+  .sec-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .sec-head h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
   }
 
-  ol {
-    margin: 0;
-    padding-left: 20px;
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
   }
-  li {
-    margin-bottom: 14px;
-  }
-  li strong {
+  .tab {
+    padding: 5px 11px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--card);
     color: var(--ink);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .tab:hover { background: var(--wash); }
+  .tab.active { background: var(--ink); border-color: var(--ink); color: var(--card); }
+  .tab[data-sim="red"].active { background: var(--red); border-color: var(--red); color: var(--card); }
+  .tab[data-sim="sleep"].active,
+  .tab[data-sim="orange"].active { background: var(--signal); border-color: var(--signal); color: var(--card); }
+
+  .board {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px;
+  }
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  svg text {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    user-select: none;
+  }
+  svg text.mono {
+    font-family: "Cascadia Mono", "Consolas", ui-monospace, monospace;
   }
 
-  ul {
-    margin: 0;
-    padding-left: 20px;
+  .edge {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 1.6;
   }
-  ul li {
-    margin-bottom: 8px;
+  .edge-flow {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-dasharray: 6 6;
+    animation: flow 1.1s linear infinite;
+  }
+  .edge-red {
+    stroke: var(--red);
+    stroke-width: 2.2;
+  }
+  .edge-orange {
+    stroke: var(--signal);
+    stroke-width: 2;
+  }
+  .edge-stalled {
+    stroke: var(--signal);
+    stroke-dasharray: 4 5;
+    animation: none;
+    opacity: 0.7;
+  }
+  .edge-pruned {
+    fill: none;
+    stroke: var(--red);
+    stroke-width: 1.4;
+    stroke-dasharray: 4 4;
   }
 
-  .alert-red { color: var(--red); font-weight: 600; }
-  .alert-orange { color: var(--signal); font-weight: 600; }
+  @keyframes flow {
+    from { stroke-dashoffset: 24; }
+    to { stroke-dashoffset: 0; }
+  }
 
+  .node-box { fill: var(--card); stroke: var(--ink); stroke-width: 1.5; rx: 7; }
+  .node-sub { fill: var(--surface); stroke: var(--line); stroke-width: 1.2; rx: 5; }
+  .node-pruned { fill: var(--red-soft); stroke: var(--red); stroke-width: 1.4; stroke-dasharray: 4 3; rx: 7; }
+  .node-final { fill: var(--accent); stroke: var(--ink); stroke-width: 1.6; rx: 7; }
+  .clickable { cursor: pointer; }
+  .clickable:hover .node-box,
+  .clickable:hover .node-pruned,
+  .clickable:hover .node-final { stroke-width: 2.4; }
+  .selected-node rect { stroke-width: 2.6; }
+
+  .pulse-ring {
+    fill: none;
+    stroke: var(--red);
+    stroke-width: 1.6;
+    animation: ping 1.2s ease-out infinite;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  @keyframes ping {
+    0% { opacity: 0.9; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1.07); }
+  }
+
+  .readout {
+    margin-top: 8px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--ink);
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .readout .tag {
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .readout .tag.red { background: var(--red-soft); color: var(--red); }
+  .readout .tag.orange { background: var(--signal-soft); color: var(--signal-text); }
+  .readout .tag.ok { background: var(--surface); color: var(--ok); }
+
+  /* Footprint bars SVG transitions */
+  .seg { transition: x 0.35s ease, width 0.35s ease; }
+
+  /* Compact verify strip */
+  .verify-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px;
+    align-items: center;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
   pre {
     margin: 0;
-    padding: 14px 16px;
-    border-radius: 8px;
-    background: var(--paper);
+    line-height: 1.55;
     overflow-x: auto;
-    line-height: 1.6;
+    color: var(--ink);
+  }
+  .footer {
+    margin-top: 28px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    font-size: 12.5px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
-  footer {
-    margin-top: 40px;
-    padding-top: 16px;
-    border-top: 1px solid var(--line);
-    color: var(--muted);
-    font-size: 13px;
+  @media (prefers-reduced-motion: reduce) {
+    .edge-flow, .pulse-ring { animation: none; }
+    .seg { transition: none; }
+  }
+  @media (max-width: 680px) {
+    .verify-row { grid-template-columns: 1fr; }
   }
 </style>
 </head>
 <body>
 <main>
-  <div class="title-row">
-    <img src="./logo.png" alt="Agent Watchdog">
-    <h1>Agent Watchdog</h1>
+  <header class="top">
+    <div class="brand">
+      <img src="./logo.png" alt="Agent Watchdog">
+      <div>
+        <h1>Agent Watchdog</h1>
+        <p>44 KB zero-CRT Windows 11 tray monitor &amp; kill switch</p>
+      </div>
+    </div>
+    <div class="actions">
+      <a class="btn primary" href="https://github.com/ygong2501/agent-watchdog/releases/latest">Download v1.0.0</a>
+      <a class="btn" href="https://github.com/ygong2501/agent-watchdog">GitHub</a>
+    </div>
+  </header>
+
+  <div class="stats">
+    <span><strong>45,056 B</strong> .exe (no UPX)</span>
+    <span><strong>24,197 B</strong> .zip</span>
+    <span><strong>5 OS DLLs</strong> (0 CRT)</span>
+    <span><strong>2.45 MB</strong> working set</span>
+    <span><strong>0</strong> heap alloc / 2s tick</span>
   </div>
-  <p class="summary">
-    A 44 KB Windows 11 tray monitor and kill switch for Antigravity, Claude Code, standalone terminals, and WSL.
-  </p>
-  <div class="actions">
-    <a class="primary" href="https://github.com/ygong2501/agent-watchdog/releases/latest">Download v1.0.0</a>
-    <a href="https://github.com/ygong2501/agent-watchdog">Source on GitHub</a>
-  </div>
 
-  <h2>Footprint</h2>
-  <table>
-    <tbody>
-      <tr><th>Executable</th><td>45,056 bytes (44.0 KB), down from 574,976 bytes</td></tr>
-      <tr><th>Zip archive</th><td>24,197 bytes (23.6 KB), no UPX or packers</td></tr>
-      <tr><th>Imports</th><td><code>KERNEL32.dll</code>, <code>USER32.dll</code>, <code>GDI32.dll</code>, <code>SHELL32.dll</code>, <code>ADVAPI32.dll</code> (zero CRT)</td></tr>
-      <tr><th>Memory</th><td>2.45 MB active private working set / 3.08 MB private commit (GDI 15, USER 7 flat)</td></tr>
-    </tbody>
-  </table>
+  <!-- 1. LIVE RUNTIME DAG -->
+  <section>
+    <div class="sec-head">
+      <h2>Runtime Dataflow DAG</h2>
+      <div class="tabs" role="tablist" aria-label="Simulate system state">
+        <button class="tab active" type="button" data-sim="normal">Normal</button>
+        <button class="tab" type="button" data-sim="red">Runaway Claude (&gt;8 GB)</button>
+        <button class="tab" type="button" data-sim="sleep">USB Disk Sleeping</button>
+        <button class="tab" type="button" data-sim="orange">Disk &lt;= 20% Free</button>
+      </div>
+    </div>
 
-  <h2>How it got here</h2>
-  <ol>
-    <li>
-      <strong>Direct process table.</strong> Startup resolves <code>NtQuerySystemInformation</code> from <code>ntdll.dll</code> and reads all processes in one syscall instead of launching PowerShell. Walking parent process IDs and creation times assigns each process to one bucket (<code>WSL</code>, <code>Antigravity</code>, <code>Claude</code>, or standalone <code>Terminals</code>) with zero double-counting.
-    </li>
-    <li>
-      <strong>Outer taskbar.</strong> After calling <code>Shell_NotifyIconW</code>, the tool sets <code>IsPromoted = 1</code> in <code>NotifyIconSettings</code> so memory numbers stay visible on the main Windows 11 taskbar instead of hiding behind the overflow chevron.
-    </li>
-    <li>
-      <strong>Deleted UI.</strong> Early prototypes tried three tray icons, a custom dark flyout window, and color-coded owner-drawn menus using undocumented <code>uxtheme.dll</code> ordinals. All three were deleted in favor of a monochrome numeric badge (<span class="alert-red">red</span> or <span class="alert-orange">orange</span> only on alerts), a four-line tooltip, and standard Windows text menus.
-    </li>
-    <li>
-      <strong>Crash resistance.</strong> Runs at high priority with static pre-allocated tables so two-second refreshes perform zero heap allocations and use 64-bit integer math only. Disk polling runs every 30 seconds on a separate <code>64 KB</code>-stack thread behind a non-blocking <code>SRWLOCK</code> so sleeping USB drives never freeze the kill switch.
-    </li>
-    <li>
-      <strong>561 KB to 44 KB.</strong> Rewrote the crate-free Rust build in pure C with <code>/NODEFAULTLIB</code> (<code>WinMainCRTStartup</code>) and replaced the <code>300 KB</code> uncompressed bitmap icon with a <code>9.7 KB</code> indexed-PNG <code>.ico</code>. Avoided UPX to prevent scanner false positives, and avoided <code>EmptyWorkingSet</code> so kill switch pages stay resident in RAM alongside the <code>~1.8 MB</code> Windows baseline loaded behind <code>SHELL32.dll</code>.
-    </li>
-  </ol>
+    <div class="board">
+      <svg id="dag-runtime" viewBox="0 0 880 318" role="img" aria-label="Runtime process and disk DAG">
+        <defs>
+          <marker id="arr-ink" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#003359"/>
+          </marker>
+          <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2c94e4"/>
+          </marker>
+          <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ba3b2e"/>
+          </marker>
+          <marker id="arr-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#e8842c"/>
+          </marker>
+        </defs>
 
-  <h2>Controls</h2>
-  <ul>
-    <li><strong>Hover</strong>: four-line summary (<code>Sys</code>, <code>Agent</code>, <code>Shell</code>, <code>Disk</code>).</li>
-    <li><strong>Left-click or <code>Ctrl+Alt+End</code></strong>: kill switch menu (press <code>1</code>–<code>4</code> to stop a group; keeps the Antigravity main window open).</li>
-    <li><strong>Right-click</strong>: per-group and per-disk numbers plus <code>Preferences</code> (persisted in <code>HKCU\Software\AgentWatchdog</code>).</li>
-  </ul>
+        <!-- Edges: 2s Main Path -->
+        <path id="e-nt-cls" class="edge-flow" d="M 186 58 L 226 58" marker-end="url(#arr-blue)"/>
+        <path id="e-cls-eng" class="edge-flow" d="M 426 92 L 468 92" marker-end="url(#arr-blue)"/>
+        <path id="e-eng-tray" class="edge-flow" d="M 642 74 L 686 74" marker-end="url(#arr-blue)"/>
+        <path id="e-eng-kill" class="edge-flow" d="M 642 122 L 664 122 L 664 180 L 686 180" marker-end="url(#arr-blue)"/>
+        <path id="e-reg-eng" class="edge" d="M 555 216 L 555 154" marker-end="url(#arr-ink)"/>
 
-  <h2>Verify</h2>
-  <pre>dumpbin /summary AgentWatchdog.exe
-dumpbin /imports AgentWatchdog.exe | findstr /i ".dll"
+        <!-- Edges: 30s Isolated Disk Path -->
+        <path id="e-dsk-srw" class="edge-flow" d="M 186 254 L 226 254" marker-end="url(#arr-blue)"/>
+        <path id="e-srw-eng" class="edge-flow" d="M 426 254 L 450 254 L 450 130 L 468 130" marker-end="url(#arr-blue)"/>
+        <path id="e-kill-tgt" class="edge" d="M 778 218 L 778 238" marker-end="url(#arr-ink)"/>
+
+        <!-- Node: ntdll -->
+        <rect class="node-box" x="14" y="22" width="172" height="72"/>
+        <text x="26" y="43" font-size="12.5" font-weight="700" fill="#003359">ntdll.dll</text>
+        <text class="mono" x="26" y="61" font-size="11" fill="#005fb2">NtQuerySystemInfo</text>
+        <text x="26" y="79" font-size="11" fill="#4f6d8b">2s tick · VirtualAlloc</text>
+
+        <!-- Node: Disk Thread -->
+        <rect id="n-disk" class="node-box" x="14" y="218" width="172" height="72"/>
+        <text x="26" y="239" font-size="12.5" font-weight="700" fill="#003359">Disk Thread (30s)</text>
+        <text class="mono" x="26" y="257" font-size="11" fill="#005fb2">GetDiskFreeSpaceEx</text>
+        <text x="26" y="275" font-size="11" fill="#4f6d8b">64 KB stack · Low prio</text>
+
+        <!-- Node: PID Tree Classifier -->
+        <rect class="node-box" x="230" y="14" width="196" height="164"/>
+        <text x="242" y="34" font-size="12.5" font-weight="700" fill="#003359">PID Tree Classifier (Exclusive)</text>
+        <rect class="node-sub" x="240" y="44" width="176" height="26"/>
+        <text x="248" y="61" font-size="11.5" fill="#003359">1. WSL (excl. CmZygote)</text>
+        <rect class="node-sub" x="240" y="76" width="176" height="26"/>
+        <text x="248" y="93" font-size="11.5" fill="#003359">2. Antigravity (main | tools)</text>
+        <rect id="row-claude" class="node-sub" x="240" y="108" width="176" height="26"/>
+        <text id="txt-claude" x="248" y="125" font-size="11.5" fill="#003359">3. Claude (2.5 GB)</text>
+        <rect class="node-sub" x="240" y="140" width="176" height="26"/>
+        <text x="248" y="157" font-size="11.5" fill="#003359">4. Standalone Terminals</text>
+
+        <!-- Node: SRWLOCK -->
+        <rect id="n-srw" class="node-box" x="230" y="218" width="196" height="72"/>
+        <text x="242" y="239" font-size="12.5" font-weight="700" fill="#003359">Non-Blocking SRWLOCK</text>
+        <text class="mono" x="242" y="257" font-size="11" fill="#005fb2">TryAcquireSRWLockShared</text>
+        <text id="txt-srw" x="242" y="275" font-size="11" fill="#4f6d8b">Copy disk snapshot safely</text>
+
+        <!-- Node: Alert Engine -->
+        <rect id="n-engine" class="node-box" x="472" y="62" width="170" height="88"/>
+        <text x="484" y="84" font-size="12.5" font-weight="700" fill="#003359">64-bit Int Engine</text>
+        <text x="484" y="104" font-size="11.5" fill="#4f6d8b">CPU · RAM · Group GB</text>
+        <text x="484" y="122" font-size="11.5" fill="#4f6d8b">Disk % (skip virtual)</text>
+        <text id="txt-engine" x="484" y="139" font-size="11" font-weight="700" fill="#336b07">State: Normal</text>
+
+        <!-- Node: HKCU Registry -->
+        <rect class="node-box" x="472" y="218" width="170" height="60"/>
+        <text x="484" y="239" font-size="12.5" font-weight="700" fill="#003359">HKCU Registry</text>
+        <text class="mono" x="484" y="256" font-size="10.5" fill="#4f6d8b">Software\AgentWatchdog</text>
+        <text x="484" y="271" font-size="10.5" fill="#4f6d8b">Zero config files</text>
+
+        <!-- Node: Live 32x32 Tray Badge -->
+        <rect class="node-box" x="690" y="14" width="176" height="114"/>
+        <text x="702" y="34" font-size="12" font-weight="700" fill="#003359">Outer Taskbar</text>
+        <text x="702" y="49" font-size="10.5" fill="#4f6d8b">IsPromoted = 1</text>
+
+        <!-- Authentic miniature tray icon inside SVG -->
+        <g transform="translate(808, 26)">
+          <rect id="tray-bg" x="0" y="0" width="44" height="44" rx="5" fill="#151922" stroke="#475569" stroke-width="1.5"/>
+          <line id="tray-div" x1="2" y1="22" x2="42" y2="22" stroke="#293244" stroke-width="1"/>
+          <text id="tray-ka" x="5" y="15" font-size="10" font-weight="700" fill="#94a3b8">A</text>
+          <text id="tray-va" class="mono" x="39" y="15" text-anchor="end" font-size="10.5" font-weight="700" fill="#f1f5f9">1.4</text>
+          <text id="tray-kc" x="5" y="37" font-size="10" font-weight="700" fill="#94a3b8">C</text>
+          <text id="tray-vc" class="mono" x="39" y="37" text-anchor="end" font-size="10.5" font-weight="700" fill="#f1f5f9">2.5</text>
+        </g>
+
+        <text id="tip-1" class="mono" x="702" y="88" font-size="9.5" fill="#003359">Sys   CPU  9% | RAM 23%</text>
+        <text id="tip-2" class="mono" x="702" y="102" font-size="9.5" fill="#4f6d8b">Agent AGY 1.4G | CLD 2.5G</text>
+        <text id="tip-3" class="mono" x="702" y="116" font-size="9.5" fill="#4f6d8b">Disk  F: 63% | Free 689G</text>
+
+        <!-- Node: Clickable Kill Switch -->
+        <g id="btn-kill-node" class="clickable">
+          <rect id="kill-pulse" class="pulse-ring" x="690" y="144" width="176" height="74" rx="7" visibility="hidden"/>
+          <rect id="n-kill" class="node-box" x="690" y="144" width="176" height="74"/>
+          <text id="txt-kill-title" x="702" y="166" font-size="12.5" font-weight="700" fill="#003359">Kill Switch</text>
+          <text class="mono" x="702" y="184" font-size="10.5" fill="#005fb2">Left-Click / Ctrl+Alt+End</text>
+          <text id="txt-kill-sub" x="702" y="203" font-size="11" fill="#4f6d8b">High prio · 0 alloc</text>
+        </g>
+
+        <!-- Sink Node: Target Processes -->
+        <rect id="n-targets" class="node-box" x="690" y="242" width="176" height="48"/>
+        <text id="txt-tgt-title" x="702" y="262" font-size="11.5" font-weight="700" fill="#003359">Target Processes</text>
+        <text id="txt-tgt-sub" class="mono" x="702" y="279" font-size="10" fill="#4f6d8b">keeps Antigravity main win</text>
+      </svg>
+
+      <div class="readout">
+        <span id="sim-readout">Both loops healthy: 2s process sampler (0 heap allocs) merges with cached 30s disk snapshot.</span>
+        <span id="sim-tag" class="tag ok">NORMAL</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. EVOLUTION & PRUNING DAG -->
+  <section>
+    <div class="sec-head">
+      <h2>Subtraction DAG (Click Any Node)</h2>
+    </div>
+
+    <div class="board">
+      <svg id="dag-evo" viewBox="0 0 880 218" role="img" aria-label="Architecture pruning DAG">
+        <defs>
+          <marker id="evo-ink" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#003359"/>
+          </marker>
+          <marker id="evo-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ba3b2e"/>
+          </marker>
+        </defs>
+
+        <!-- Surviving Spine -->
+        <path class="edge" d="M 160 44 L 186 44" marker-end="url(#evo-ink)"/>
+        <path class="edge" d="M 336 44 L 362 44" marker-end="url(#evo-ink)"/>
+        <path class="edge" d="M 512 44 L 538 44" marker-end="url(#evo-ink)"/>
+        <path class="edge" d="M 688 44 L 714 44" marker-end="url(#evo-ink)"/>
+
+        <!-- Pruned Branches -->
+        <path class="edge-pruned" d="M 263 70 L 263 114 L 114 114 L 114 134" marker-end="url(#evo-red)"/>
+        <path class="edge-pruned" d="M 439 70 L 439 114 L 330 114 L 330 134" marker-end="url(#evo-red)"/>
+        <path class="edge-pruned" d="M 615 70 L 615 114 L 546 114 L 546 134" marker-end="url(#evo-red)"/>
+        <path class="edge-pruned" d="M 791 70 L 791 114 L 762 114 L 762 134" marker-end="url(#evo-red)"/>
+
+        <!-- Spine Nodes -->
+        <g class="clickable evo-node selected-node" data-id="s1">
+          <rect class="node-box" x="14" y="18" width="146" height="52"/>
+          <text x="26" y="40" font-size="12" font-weight="700" fill="#003359">1. Kernel Syscall</text>
+          <text class="mono" x="26" y="57" font-size="10.5" fill="#4f6d8b">ntdll · 1 call / 2s</text>
+        </g>
+
+        <g class="clickable evo-node" data-id="s2">
+          <rect class="node-box" x="190" y="18" width="146" height="52"/>
+          <text x="202" y="40" font-size="12" font-weight="700" fill="#003359">2. Outer Taskbar</text>
+          <text class="mono" x="202" y="57" font-size="10.5" fill="#4f6d8b">IsPromoted = 1</text>
+        </g>
+
+        <g class="clickable evo-node" data-id="s3">
+          <rect class="node-box" x="366" y="18" width="146" height="52"/>
+          <text x="378" y="40" font-size="12" font-weight="700" fill="#003359">3. Plain Native UI</text>
+          <text class="mono" x="378" y="57" font-size="10.5" fill="#4f6d8b">B/W badge + MF_STRING</text>
+        </g>
+
+        <g class="clickable evo-node" data-id="s4">
+          <rect class="node-box" x="542" y="18" width="146" height="52"/>
+          <text x="554" y="40" font-size="12" font-weight="700" fill="#003359">4. 0-Alloc Core</text>
+          <text class="mono" x="554" y="57" font-size="10.5" fill="#4f6d8b">Static + SRWLOCK</text>
+        </g>
+
+        <g class="clickable evo-node" data-id="s5">
+          <rect class="node-final" x="718" y="18" width="148" height="52"/>
+          <text x="730" y="40" font-size="12" font-weight="700" fill="#fefbf2">5. Zero-CRT C</text>
+          <text class="mono" x="730" y="57" font-size="10.5" fill="#fefbf2">44.0 KB · 5 DLLs</text>
+        </g>
+
+        <!-- Pruned Nodes -->
+        <g class="clickable evo-node" data-id="p1">
+          <rect class="node-pruned" x="16" y="138" width="196" height="56"/>
+          <text x="28" y="160" font-size="12" font-weight="700" fill="#ba3b2e">× 3 Icons &amp; GDI Flyout</text>
+          <text x="28" y="179" font-size="11" fill="#4f6d8b">Replaced by 1 icon + 4-line tip</text>
+        </g>
+
+        <g class="clickable evo-node" data-id="p2">
+          <rect class="node-pruned" x="232" y="138" width="196" height="56"/>
+          <text x="244" y="160" font-size="12" font-weight="700" fill="#ba3b2e">× uxtheme Color Menus</text>
+          <text x="244" y="179" font-size="11" fill="#4f6d8b">Undocumented · brittle</text>
+        </g>
+
+        <g class="clickable evo-node" data-id="p3">
+          <rect class="node-pruned" x="448" y="138" width="196" height="56"/>
+          <text x="460" y="160" font-size="12" font-weight="700" fill="#ba3b2e">× Rust std + Raw BMP</text>
+          <text x="460" y="179" font-size="11" fill="#4f6d8b">561.5 KB disk · 5.54 MB RAM</text>
+        </g>
+
+        <g class="clickable evo-node" data-id="p4">
+          <rect class="node-pruned" x="664" y="138" width="200" height="56"/>
+          <text x="676" y="160" font-size="12" font-weight="700" fill="#ba3b2e">× UPX / EmptyWorkingSet</text>
+          <text x="676" y="179" font-size="11" fill="#4f6d8b">AV risk · kills hot RAM pages</text>
+        </g>
+      </svg>
+
+      <div class="readout">
+        <span id="evo-readout">Direct syscall pulls all processes once every 2s and resolves exclusive parent chains without spawning PowerShell.</span>
+        <span id="evo-tag" class="tag">KEPT</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. BINARY & MEMORY ANATOMY -->
+  <section>
+    <div class="sec-head">
+      <h2>Binary &amp; Memory Breakdown</h2>
+      <div class="tabs">
+        <button class="tab active" type="button" data-size="after">After: Zero-CRT C (44.0 KB)</button>
+        <button class="tab" type="button" data-size="before">Before: Rust + Raw ICO (561.5 KB)</button>
+      </div>
+    </div>
+
+    <div class="board">
+      <svg viewBox="0 0 880 122" role="img" aria-label="Binary and memory proportions">
+        <!-- Row 1: Disk Binary -->
+        <text x="12" y="20" font-size="12" font-weight="700" fill="#003359">On-Disk Binary</text>
+        <text id="disk-summary" class="mono" x="868" y="20" text-anchor="end" font-size="12" font-weight="700" fill="#005fb2">45,056 B (.text+.rdata 27.0K | .rsrc 10.6K | tables 7.4K)</text>
+        <rect x="12" y="28" width="856" height="22" rx="5" fill="#e1f0fb" stroke="#bce2ff" stroke-width="1"/>
+        <rect id="seg-code" class="seg" x="12" y="28" width="42" height="22" rx="4" fill="#2c94e4"/>
+        <rect id="seg-rsrc" class="seg" x="54" y="28" width="16" height="22" fill="#e8842c"/>
+        <rect id="seg-hdr" class="seg" x="70" y="28" width="11" height="22" rx="3" fill="#003359"/>
+
+        <!-- Row 2: Live Memory -->
+        <text x="12" y="76" font-size="12" font-weight="700" fill="#003359">Live Private Commit (3.08 MB · WorkingSetPrivate 2.45 MB)</text>
+        <text class="mono" x="868" y="76" text-anchor="end" font-size="12" font-weight="700" fill="#4f6d8b">Why ~1.8 MB is fixed Windows OS baseline</text>
+        <rect x="12" y="84" width="856" height="22" rx="5" fill="#e1f0fb" stroke="#bce2ff" stroke-width="1"/>
+        <rect x="12" y="84" width="500" height="22" rx="4" fill="#c4e1f7"/>
+        <text x="22" y="99" font-size="11" font-weight="700" fill="#003359">SHELL32.dll 25 OS DLLs (~1.80 MB)</text>
+        <rect x="512" y="84" width="211" height="22" fill="#2c94e4"/>
+        <text x="520" y="99" font-size="11" font-weight="700" fill="#fefbf2">Static + NT buf (~0.76 MB)</text>
+        <rect x="723" y="84" width="145" height="22" rx="4" fill="#003359"/>
+        <text x="731" y="99" font-size="11" font-weight="700" fill="#fefbf2">Stacks + GDI (~0.52 MB)</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- 4. COMPACT VERIFICATION -->
+  <section>
+    <div class="verify-row">
+      <pre>dumpbin /summary AgentWatchdog.exe &amp;&amp; dumpbin /imports AgentWatchdog.exe | findstr /i ".dll"
 AgentWatchdog.exe --snapshot --out snapshot.tsv</pre>
+      <span style="font-size:12.5px; color:var(--ok); font-weight:700;">Pass · 5 OS DLLs · GDI 15 · USER 7 flat</span>
+    </div>
 
-  <footer>
-    MIT License · Yikang Gong · <a href="https://github.com/ygong2501/agent-watchdog">github.com/ygong2501/agent-watchdog</a>
-  </footer>
+    <div class="footer">
+      <span>MIT License · Yikang Gong</span>
+      <span><a href="https://github.com/ygong2501/agent-watchdog">github.com/ygong2501/agent-watchdog</a></span>
+    </div>
+  </section>
 </main>
+
+<script>
+(function () {
+  /* ---- 1. Runtime DAG Simulation ---- */
+  var simButtons = document.querySelectorAll("[data-sim]");
+  var readoutEl = document.getElementById("sim-readout");
+  var tagEl = document.getElementById("sim-tag");
+
+  var eNtCls = document.getElementById("e-nt-cls");
+  var eClsEng = document.getElementById("e-cls-eng");
+  var eEngTray = document.getElementById("e-eng-tray");
+  var eEngKill = document.getElementById("e-eng-kill");
+  var eDskSrw = document.getElementById("e-dsk-srw");
+  var eSrwEng = document.getElementById("e-srw-eng");
+
+  var rowClaude = document.getElementById("row-claude");
+  var txtClaude = document.getElementById("txt-claude");
+  var txtEngine = document.getElementById("txt-engine");
+  var nEngine = document.getElementById("n-engine");
+  var nDisk = document.getElementById("n-disk");
+  var nSrw = document.getElementById("n-srw");
+  var txtSrw = document.getElementById("txt-srw");
+
+  var trayBg = document.getElementById("tray-bg");
+  var trayDiv = document.getElementById("tray-div");
+  var trayKa = document.getElementById("tray-ka");
+  var trayKc = document.getElementById("tray-kc");
+  var trayVa = document.getElementById("tray-va");
+  var trayVc = document.getElementById("tray-vc");
+  var tip1 = document.getElementById("tip-1");
+  var tip2 = document.getElementById("tip-2");
+  var tip3 = document.getElementById("tip-3");
+
+  var nKill = document.getElementById("n-kill");
+  var killPulse = document.getElementById("kill-pulse");
+  var txtKillTitle = document.getElementById("txt-kill-title");
+  var txtKillSub = document.getElementById("txt-kill-sub");
+  var killBtn = document.getElementById("btn-kill-node");
+  var eKillTgt = document.getElementById("e-kill-tgt");
+  var nTargets = document.getElementById("n-targets");
+  var txtTgtTitle = document.getElementById("txt-tgt-title");
+  var txtTgtSub = document.getElementById("txt-tgt-sub");
+
+  var currentSim = "normal";
+
+  function setEdge(el, cls, marker) {
+    el.setAttribute("class", cls);
+    el.setAttribute("marker-end", "url(#" + marker + ")");
+  }
+
+  function applySim(mode) {
+    currentSim = mode;
+    simButtons.forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-sim") === mode);
+    });
+
+    /* Reset defaults */
+    setEdge(eNtCls, "edge-flow", "arr-blue");
+    setEdge(eClsEng, "edge-flow", "arr-blue");
+    setEdge(eEngTray, "edge-flow", "arr-blue");
+    setEdge(eEngKill, "edge-flow", "arr-blue");
+    setEdge(eDskSrw, "edge-flow", "arr-blue");
+    setEdge(eSrwEng, "edge-flow", "arr-blue");
+
+    rowClaude.setAttribute("fill", "#e1f0fb");
+    rowClaude.setAttribute("stroke", "#bce2ff");
+    txtClaude.setAttribute("fill", "#003359");
+    nEngine.setAttribute("fill", "#fefbf2");
+    nEngine.setAttribute("stroke", "#003359");
+    nDisk.setAttribute("stroke", "#003359");
+    nSrw.setAttribute("fill", "#fefbf2");
+    nSrw.setAttribute("stroke", "#003359");
+    txtSrw.textContent = "Copy disk snapshot safely";
+
+    trayBg.setAttribute("fill", "#151922");
+    trayBg.setAttribute("stroke", "#475569");
+    trayDiv.setAttribute("stroke", "#293244");
+    trayKa.setAttribute("fill", "#94a3b8");
+    trayKc.setAttribute("fill", "#94a3b8");
+    trayVa.textContent = "1.4";
+
+    nKill.setAttribute("fill", "#fefbf2");
+    nKill.setAttribute("stroke", "#003359");
+    killPulse.setAttribute("visibility", "hidden");
+    txtKillTitle.setAttribute("fill", "#003359");
+    txtKillTitle.textContent = "Kill Switch";
+    txtKillSub.setAttribute("fill", "#4f6d8b");
+    txtKillSub.textContent = "High prio · 0 alloc";
+    setEdge(eKillTgt, "edge", "arr-ink");
+    nTargets.setAttribute("fill", "#fefbf2");
+    nTargets.setAttribute("stroke", "#003359");
+    txtTgtTitle.setAttribute("fill", "#003359");
+    txtTgtTitle.textContent = "Target Processes";
+    txtTgtSub.textContent = "keeps Antigravity main win";
+
+    if (mode === "normal") {
+      txtClaude.textContent = "3. Claude (2.5 GB)";
+      trayVc.textContent = "2.5";
+      txtEngine.setAttribute("fill", "#336b07");
+      txtEngine.textContent = "State: Normal";
+      tip1.textContent = "Sys   CPU  9% | RAM 23%";
+      tip2.textContent = "Agent AGY 1.4G | CLD 2.5G";
+      tip3.textContent = "Disk  F: 63% | Free 689G";
+      setEdge(eKillTgt, "edge-flow", "arr-blue");
+      nTargets.setAttribute("fill", "#eefbff");
+      nTargets.setAttribute("stroke", "#336b07");
+      txtTgtTitle.setAttribute("fill", "#336b07");
+      txtTgtTitle.textContent = "Claude Terminated";
+      txtTgtSub.textContent = "Antigravity window kept";
+      readoutEl.textContent = "2s process path and 30s disk worker merge cleanly with 0 heap allocations.";
+      tagEl.className = "tag ok";
+      tagEl.textContent = "NORMAL";
+    } else if (mode === "killed") {
+      txtClaude.textContent = "3. Claude (0.0 GB)";
+      trayVc.textContent = "0.0";
+      txtEngine.setAttribute("fill", "#336b07");
+      txtEngine.textContent = "Cleared Claude -> 0.0";
+      tip1.textContent = "Sys   CPU 11% | RAM 16%";
+      tip2.textContent = "Agent AGY 1.4G | CLD 0M";
+      tip3.textContent = "Disk  F: 63% | Free 689G";
+      setEdge(eKillTgt, "edge-flow", "arr-blue");
+      nTargets.setAttribute("fill", "#eefbff");
+      nTargets.setAttribute("stroke", "#336b07");
+      txtTgtTitle.setAttribute("fill", "#336b07");
+      txtTgtTitle.textContent = "Claude Terminated";
+      txtTgtSub.textContent = "Antigravity window kept";
+      readoutEl.textContent = "Kill Switch terminated the Claude process tree while keeping Antigravity and the watchdog alive.";
+      tagEl.className = "tag ok";
+      tagEl.textContent = "RECOVERED";
+    } else if (mode === "red") {
+      setEdge(eClsEng, "edge-flow edge-red", "arr-red");
+      setEdge(eEngTray, "edge-flow edge-red", "arr-red");
+      setEdge(eEngKill, "edge-flow edge-red", "arr-red");
+      rowClaude.setAttribute("fill", "#fee9e5");
+      rowClaude.setAttribute("stroke", "#ba3b2e");
+      txtClaude.setAttribute("fill", "#ba3b2e");
+      txtClaude.textContent = "3. Claude (9.8 GB !)";
+      nEngine.setAttribute("fill", "#fee9e5");
+      nEngine.setAttribute("stroke", "#ba3b2e");
+      txtEngine.setAttribute("fill", "#ba3b2e");
+      txtEngine.textContent = "RED: Group >= 8 GB";
+      trayBg.setAttribute("fill", "#dc2626");
+      trayBg.setAttribute("stroke", "#fca5a5");
+      trayDiv.setAttribute("stroke", "#991b1b");
+      trayKa.setAttribute("fill", "#ffffff");
+      trayKc.setAttribute("fill", "#ffffff");
+      trayVc.textContent = "9.8";
+      tip1.textContent = "[RED] CPU 89% | RAM 34%";
+      tip2.textContent = "Agent AGY 1.4G | CLD 9.8G";
+      tip3.textContent = "Disk  F: 63% | Free 689G";
+      setEdge(eKillTgt, "edge-flow", "arr-blue");
+      nTargets.setAttribute("fill", "#eefbff");
+      nTargets.setAttribute("stroke", "#336b07");
+      txtTgtTitle.setAttribute("fill", "#336b07");
+      txtTgtTitle.textContent = "Claude Terminated";
+      txtTgtSub.textContent = "Antigravity window kept";
+      nKill.setAttribute("fill", "#fee9e5");
+      nKill.setAttribute("stroke", "#ba3b2e");
+      killPulse.setAttribute("visibility", "visible");
+      txtKillTitle.setAttribute("fill", "#ba3b2e");
+      txtKillTitle.textContent = "CLICK TO KILL CLAUDE";
+      txtKillSub.setAttribute("fill", "#ba3b2e");
+      txtKillSub.textContent = "Frees 9.80 GB immediately";
+      readoutEl.textContent = "Claude crossed 8 GB. Tray icon turns red. Click the pulsing Kill Switch node in the diagram.";
+      tagEl.className = "tag red";
+      tagEl.textContent = "RED ALERT";
+    } else if (mode === "sleep") {
+      setEdge(eDskSrw, "edge-flow edge-stalled", "arr-orange");
+      setEdge(eSrwEng, "edge-flow edge-stalled", "arr-orange");
+      nDisk.setAttribute("stroke", "#e8842c");
+      nSrw.setAttribute("fill", "#fbe9d6");
+      nSrw.setAttribute("stroke", "#e8842c");
+      txtSrw.textContent = "Lock busy -> UI skips";
+      txtClaude.textContent = "3. Claude (2.5 GB)";
+      trayVc.textContent = "2.5";
+      txtEngine.setAttribute("fill", "#954b0b");
+      txtEngine.textContent = "Uses last_disks copy";
+      tip1.textContent = "Sys   CPU  9% | RAM 23%";
+      tip2.textContent = "Agent AGY 1.4G | CLD 2.5G";
+      tip3.textContent = "Disk  F: 63% (cached)";
+      readoutEl.textContent = "USB drive spin-up stalled the 30s thread; TryAcquireSRWLockShared skips it so the UI never freezes.";
+      tagEl.className = "tag orange";
+      tagEl.textContent = "ISOLATED";
+    } else if (mode === "orange") {
+      setEdge(eDskSrw, "edge-flow edge-orange", "arr-orange");
+      setEdge(eSrwEng, "edge-flow edge-orange", "arr-orange");
+      setEdge(eEngTray, "edge-flow edge-orange", "arr-orange");
+      nDisk.setAttribute("stroke", "#e8842c");
+      nEngine.setAttribute("fill", "#fbe9d6");
+      nEngine.setAttribute("stroke", "#e8842c");
+      txtEngine.setAttribute("fill", "#954b0b");
+      txtEngine.textContent = "ORANGE: Disk <= 20%";
+      txtClaude.textContent = "3. Claude (2.5 GB)";
+      trayBg.setAttribute("fill", "#d97706");
+      trayBg.setAttribute("stroke", "#fdba74");
+      trayDiv.setAttribute("stroke", "#92400e");
+      trayKa.setAttribute("fill", "#ffffff");
+      trayKc.setAttribute("fill", "#ffffff");
+      trayVc.textContent = "2.5";
+      tip1.textContent = "[DSK] CPU 12% | RAM 24%";
+      tip2.textContent = "Agent AGY 1.4G | CLD 2.5G";
+      tip3.textContent = "Disk  F: 84% | Free 298G";
+      readoutEl.textContent = "Physical drive F: dropped below 20% free (cloud mounts ignored). Tray icon turns orange.";
+      tagEl.className = "tag orange";
+      tagEl.textContent = "ORANGE ALERT";
+    }
+  }
+
+  simButtons.forEach(function (b) {
+    b.addEventListener("click", function () {
+      applySim(b.getAttribute("data-sim"));
+    });
+  });
+
+  killBtn.addEventListener("click", function () {
+    if (currentSim === "red") {
+      applySim("killed");
+    } else {
+      applySim("red");
+    }
+  });
+
+  /* ---- 2. Subtraction DAG Inspector ---- */
+  var evoNotes = {
+    s1: ["Direct syscall pulls all processes once every 2s and resolves exclusive parent chains without spawning PowerShell.", "KEPT", ""],
+    s2: ["Matches executable path in HKCU\\Control Panel\\NotifyIconSettings and sets IsPromoted = 1 so Windows 11 shows it.", "KEPT", ""],
+    s3: ["Black/white 32x32 bitmap icon + aligned 4-line native tooltip + plain Windows MF_STRING menus.", "KEPT", ""],
+    s4: ["HIGH_PRIORITY_CLASS + static tables + 64-bit integer math + isolated 64 KB disk thread behind SRWLOCK.", "KEPT", "ok"],
+    s5: ["Pure C compiled with /NODEFAULTLIB (WinMainCRTStartup) and 9.7 KB indexed-PNG ICO. Zero external libraries.", "FINAL", "ok"],
+    p1: ["Pruned: 3 separate taskbar badges cluttered the tray, and a custom dark GDI flyout window added unnecessary surface area.", "DELETED", "red"],
+    p2: ["Pruned: Color-coded MF_OWNERDRAW menus relied on undocumented uxtheme.dll ordinals #135/#136.", "DELETED", "red"],
+    p3: ["Pruned: Crate-free Rust still linked 256 KB of std/runtime; uncompressed 256x256 icon bitmap alone cost 300 KB.", "DELETED", "red"],
+    p4: ["Rejected: UPX triggers false AV alerts on unsigned EXEs; EmptyWorkingSet evicts hot Kill Switch pages to disk.", "REJECTED", "red"]
+  };
+  var evoNodes = document.querySelectorAll(".evo-node");
+  var evoReadout = document.getElementById("evo-readout");
+  var evoTag = document.getElementById("evo-tag");
+
+  evoNodes.forEach(function (g) {
+    g.addEventListener("click", function () {
+      evoNodes.forEach(function (n) { n.classList.remove("selected-node"); });
+      g.classList.add("selected-node");
+      var info = evoNotes[g.getAttribute("data-id")];
+      if (info) {
+        evoReadout.textContent = info[0];
+        evoTag.textContent = info[1];
+        evoTag.className = "tag" + (info[2] ? (" " + info[2]) : "");
+      }
+    });
+  });
+
+  /* ---- 3. Binary Breakdown Toggle ---- */
+  var sizeBtns = document.querySelectorAll("[data-size]");
+  var segCode = document.getElementById("seg-code");
+  var segRsrc = document.getElementById("seg-rsrc");
+  var segHdr = document.getElementById("seg-hdr");
+  var diskSummary = document.getElementById("disk-summary");
+
+  sizeBtns.forEach(function (b) {
+    b.addEventListener("click", function () {
+      var mode = b.getAttribute("data-size");
+      sizeBtns.forEach(function (x) { x.classList.toggle("active", x === b); });
+      if (mode === "after") {
+        segCode.setAttribute("width", "42");
+        segRsrc.setAttribute("x", "54");
+        segRsrc.setAttribute("width", "16");
+        segHdr.setAttribute("x", "70");
+        segHdr.setAttribute("width", "11");
+        diskSummary.textContent = "45,056 B (.text+.rdata 27.0K | .rsrc 10.6K | tables 7.4K)";
+      } else {
+        segCode.setAttribute("width", "390");
+        segRsrc.setAttribute("x", "402");
+        segRsrc.setAttribute("width", "457");
+        segHdr.setAttribute("x", "859");
+        segHdr.setAttribute("width", "9");
+        diskSummary.textContent = "574,976 B (.text+.rdata 256K | raw BMP .rsrc 300K | tables 19K)";
+      }
+    });
+  });
+
+  applySim("normal");
+})();
+</script>
 </body>
 </html>
