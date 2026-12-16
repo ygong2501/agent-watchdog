@@ -207,6 +207,7 @@
   .node-sub { fill: var(--surface); stroke: var(--line); stroke-width: 1.2; rx: 5; }
   .node-pruned { fill: var(--red-soft); stroke: var(--red); stroke-width: 1.4; stroke-dasharray: 4 3; rx: 7; }
   .node-final { fill: var(--accent); stroke: var(--ink); stroke-width: 1.6; rx: 7; }
+  .strike { text-decoration: line-through; }
   .clickable { cursor: pointer; }
   .clickable:hover .node-box,
   .clickable:hover .node-pruned,
@@ -349,36 +350,36 @@
         </defs>
 
         <!-- Edges: 2s Main Path -->
-        <path id="e-nt-cls" class="edge-flow" d="M 186 58 L 226 58" marker-end="url(#arr-blue)"/>
+        <path id="e-nt-cls" class="edge-flow" d="M 190 58 L 226 58" marker-end="url(#arr-blue)"/>
         <path id="e-cls-eng" class="edge-flow" d="M 426 92 L 468 92" marker-end="url(#arr-blue)"/>
         <path id="e-eng-tray" class="edge-flow" d="M 642 74 L 686 74" marker-end="url(#arr-blue)"/>
         <path id="e-eng-kill" class="edge-flow" d="M 642 122 L 664 122 L 664 180 L 686 180" marker-end="url(#arr-blue)"/>
         <path id="e-reg-eng" class="edge" d="M 555 216 L 555 154" marker-end="url(#arr-ink)"/>
 
         <!-- Edges: 30s Isolated Disk Path -->
-        <path id="e-dsk-srw" class="edge-flow" d="M 186 254 L 226 254" marker-end="url(#arr-blue)"/>
+        <path id="e-dsk-srw" class="edge-flow" d="M 190 254 L 226 254" marker-end="url(#arr-blue)"/>
         <path id="e-srw-eng" class="edge-flow" d="M 426 254 L 450 254 L 450 130 L 468 130" marker-end="url(#arr-blue)"/>
         <path id="e-kill-tgt" class="edge" d="M 778 218 L 778 238" marker-end="url(#arr-ink)"/>
 
         <!-- Node: ntdll -->
-        <rect class="node-box" x="14" y="22" width="172" height="72"/>
-        <text x="26" y="43" font-size="12.5" font-weight="700" fill="#003359">ntdll.dll</text>
-        <text class="mono" x="26" y="61" font-size="11" fill="#005fb2">NtQuerySystemInfo</text>
-        <text x="26" y="79" font-size="11" fill="#4f6d8b">2s tick · VirtualAlloc</text>
+        <rect class="node-box" x="14" y="22" width="176" height="72"/>
+        <text x="24" y="43" font-size="12.5" font-weight="700" fill="#003359">ntdll.dll</text>
+        <text class="mono" x="24" y="61" font-size="10" fill="#005fb2">NtQuerySystemInformation</text>
+        <text x="24" y="79" font-size="11" fill="#4f6d8b">2s tick · VirtualAlloc</text>
 
         <!-- Node: Disk Thread -->
-        <rect id="n-disk" class="node-box" x="14" y="218" width="172" height="72"/>
-        <text x="26" y="239" font-size="12.5" font-weight="700" fill="#003359">Disk Thread (30s)</text>
-        <text class="mono" x="26" y="257" font-size="11" fill="#005fb2">GetDiskFreeSpaceEx</text>
-        <text x="26" y="275" font-size="11" fill="#4f6d8b">64 KB stack · Low prio</text>
+        <rect id="n-disk" class="node-box" x="14" y="218" width="176" height="72"/>
+        <text x="24" y="239" font-size="12.5" font-weight="700" fill="#003359">Disk Worker (30s)</text>
+        <text class="mono" x="24" y="257" font-size="10.2" fill="#005fb2">GetDiskFreeSpaceExW</text>
+        <text x="24" y="275" font-size="11" fill="#4f6d8b">64 KB stack · Low prio</text>
 
         <!-- Node: PID Tree Classifier -->
         <rect class="node-box" x="230" y="14" width="196" height="164"/>
-        <text x="242" y="34" font-size="12.5" font-weight="700" fill="#003359">PID Tree Classifier (Exclusive)</text>
+        <text x="240" y="34" font-size="11.8" font-weight="700" fill="#003359">PID Tree Grouping (No Overlap)</text>
         <rect class="node-sub" x="240" y="44" width="176" height="26"/>
-        <text x="248" y="61" font-size="11.5" fill="#003359">1. WSL (excl. CmZygote)</text>
+        <text x="248" y="61" font-size="11.5" fill="#003359">1. WSL (skips CmZygote)</text>
         <rect class="node-sub" x="240" y="76" width="176" height="26"/>
-        <text x="248" y="93" font-size="11.5" fill="#003359">2. Antigravity (main | tools)</text>
+        <text x="248" y="93" font-size="11.5" fill="#003359">2. Antigravity (win / child)</text>
         <rect id="row-claude" class="node-sub" x="240" y="108" width="176" height="26"/>
         <text id="txt-claude" x="248" y="125" font-size="11.5" fill="#003359">3. Claude (2.5 GB)</text>
         <rect class="node-sub" x="240" y="140" width="176" height="26"/>
@@ -392,10 +393,10 @@
 
         <!-- Node: Alert Engine -->
         <rect id="n-engine" class="node-box" x="472" y="62" width="170" height="88"/>
-        <text x="484" y="84" font-size="12.5" font-weight="700" fill="#003359">64-bit Int Engine</text>
-        <text x="484" y="104" font-size="11.5" fill="#4f6d8b">CPU · RAM · Group GB</text>
-        <text x="484" y="122" font-size="11.5" fill="#4f6d8b">Disk % (skip virtual)</text>
-        <text id="txt-engine" x="484" y="139" font-size="11" font-weight="700" fill="#336b07">State: Normal</text>
+        <text x="484" y="84" font-size="12.5" font-weight="700" fill="#003359">Alert Evaluator</text>
+        <text x="484" y="103" font-size="11" fill="#4f6d8b">CPU · RAM · Group GB</text>
+        <text x="484" y="119" font-size="11" fill="#4f6d8b">Disk % (skips cloud)</text>
+        <text id="txt-engine" x="484" y="137" font-size="11" font-weight="700" fill="#336b07">State: Normal (64-bit int)</text>
 
         <!-- Node: HKCU Registry -->
         <rect class="node-box" x="472" y="218" width="170" height="60"/>
@@ -444,95 +445,124 @@
     </div>
   </section>
 
-  <!-- 2. EVOLUTION & PRUNING DAG -->
+  <!-- 2. DESIGN DECISIONS: KEPT VS. NOT USED -->
   <section>
     <div class="sec-head">
-      <h2>Subtraction DAG (Click Any Node)</h2>
+      <h2>Design Decisions: Kept vs. Not Used (Click Any Node)</h2>
     </div>
 
     <div class="board">
-      <svg id="dag-evo" viewBox="0 0 880 218" role="img" aria-label="Architecture pruning DAG">
+      <svg id="dag-evo" viewBox="0 0 880 232" role="img" aria-label="Architecture choices: kept versus not used">
         <defs>
           <marker id="evo-ink" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
             <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#003359"/>
           </marker>
-          <marker id="evo-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ba3b2e"/>
-          </marker>
         </defs>
 
-        <!-- Surviving Spine -->
-        <path class="edge" d="M 160 44 L 186 44" marker-end="url(#evo-ink)"/>
-        <path class="edge" d="M 336 44 L 362 44" marker-end="url(#evo-ink)"/>
-        <path class="edge" d="M 512 44 L 538 44" marker-end="url(#evo-ink)"/>
-        <path class="edge" d="M 688 44 L 714 44" marker-end="url(#evo-ink)"/>
+        <!-- Lane Labels & Divider -->
+        <rect x="8" y="34" width="58" height="26" rx="5" fill="#2c94e4"/>
+        <text x="37" y="51" text-anchor="middle" font-size="11" font-weight="700" fill="#fefbf2">KEPT</text>
 
-        <!-- Pruned Branches -->
-        <path class="edge-pruned" d="M 263 70 L 263 114 L 114 114 L 114 134" marker-end="url(#evo-red)"/>
-        <path class="edge-pruned" d="M 439 70 L 439 114 L 330 114 L 330 134" marker-end="url(#evo-red)"/>
-        <path class="edge-pruned" d="M 615 70 L 615 114 L 546 114 L 546 134" marker-end="url(#evo-red)"/>
-        <path class="edge-pruned" d="M 791 70 L 791 114 L 762 114 L 762 134" marker-end="url(#evo-red)"/>
+        <line x1="8" y1="114" x2="872" y2="114" stroke="#bce2ff" stroke-width="1.2" stroke-dasharray="5 4"/>
 
-        <!-- Spine Nodes -->
-        <g class="clickable evo-node selected-node" data-id="s1">
-          <rect class="node-box" x="14" y="18" width="146" height="52"/>
-          <text x="26" y="40" font-size="12" font-weight="700" fill="#003359">1. Kernel Syscall</text>
-          <text class="mono" x="26" y="57" font-size="10.5" fill="#4f6d8b">ntdll · 1 call / 2s</text>
+        <rect x="8" y="164" width="58" height="26" rx="5" fill="#ba3b2e"/>
+        <text x="37" y="181" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fefbf2">NOT USED</text>
+
+        <!-- Horizontal Kept Flow -->
+        <path class="edge" d="M 226 48 L 234 48" marker-end="url(#evo-ink)"/>
+        <path class="edge" d="M 386 48 L 394 48" marker-end="url(#evo-ink)"/>
+        <path class="edge" d="M 546 48 L 554 48" marker-end="url(#evo-ink)"/>
+        <path class="edge" d="M 706 48 L 714 48" marker-end="url(#evo-ink)"/>
+
+        <!-- Vertical Paired Rejection Connectors + X Markers -->
+        <g stroke="#ba3b2e" stroke-width="1.4">
+          <line x1="151" y1="80" x2="151" y2="146" stroke-dasharray="3 3"/>
+          <circle cx="151" cy="114" r="9" fill="#fee9e5"/>
+          <path d="M 147 110 L 155 118 M 155 110 L 147 118"/>
+
+          <line x1="311" y1="80" x2="311" y2="146" stroke-dasharray="3 3"/>
+          <circle cx="311" cy="114" r="9" fill="#fee9e5"/>
+          <path d="M 307 110 L 315 118 M 315 110 L 307 118"/>
+
+          <line x1="471" y1="80" x2="471" y2="146" stroke-dasharray="3 3"/>
+          <circle cx="471" cy="114" r="9" fill="#fee9e5"/>
+          <path d="M 467 110 L 475 118 M 475 110 L 467 118"/>
+
+          <line x1="631" y1="80" x2="631" y2="146" stroke-dasharray="3 3"/>
+          <circle cx="631" cy="114" r="9" fill="#fee9e5"/>
+          <path d="M 627 110 L 635 118 M 635 110 L 627 118"/>
+
+          <line x1="791" y1="80" x2="791" y2="146" stroke-dasharray="3 3"/>
+          <circle cx="791" cy="114" r="9" fill="#fee9e5"/>
+          <path d="M 787 110 L 795 118 M 795 110 L 787 118"/>
         </g>
 
-        <g class="clickable evo-node" data-id="s2">
-          <rect class="node-box" x="190" y="18" width="146" height="52"/>
-          <text x="202" y="40" font-size="12" font-weight="700" fill="#003359">2. Outer Taskbar</text>
-          <text class="mono" x="202" y="57" font-size="10.5" fill="#4f6d8b">IsPromoted = 1</text>
+        <!-- Top Lane: KEPT -->
+        <g class="clickable evo-node selected-node" data-id="k1">
+          <rect class="node-box" x="76" y="16" width="150" height="64"/>
+          <text x="86" y="40" font-size="11.5" font-weight="700" fill="#003359">1. Kernel Syscall</text>
+          <text class="mono" x="86" y="59" font-size="10" fill="#4f6d8b">ntdll · 1 call / 2s</text>
         </g>
 
-        <g class="clickable evo-node" data-id="s3">
-          <rect class="node-box" x="366" y="18" width="146" height="52"/>
-          <text x="378" y="40" font-size="12" font-weight="700" fill="#003359">3. Plain Native UI</text>
-          <text class="mono" x="378" y="57" font-size="10.5" fill="#4f6d8b">B/W badge + MF_STRING</text>
+        <g class="clickable evo-node" data-id="k2">
+          <rect class="node-box" x="236" y="16" width="150" height="64"/>
+          <text x="246" y="40" font-size="11.5" font-weight="700" fill="#003359">2. 1 Icon + Plain UI</text>
+          <text class="mono" x="246" y="59" font-size="10" fill="#4f6d8b">IsPromoted · MF_STRING</text>
         </g>
 
-        <g class="clickable evo-node" data-id="s4">
-          <rect class="node-box" x="542" y="18" width="146" height="52"/>
-          <text x="554" y="40" font-size="12" font-weight="700" fill="#003359">4. 0-Alloc Core</text>
-          <text class="mono" x="554" y="57" font-size="10.5" fill="#4f6d8b">Static + SRWLOCK</text>
+        <g class="clickable evo-node" data-id="k3">
+          <rect class="node-box" x="396" y="16" width="150" height="64"/>
+          <text x="406" y="40" font-size="11.2" font-weight="700" fill="#003359">3. 0-Alloc + SRWLOCK</text>
+          <text class="mono" x="406" y="59" font-size="10" fill="#4f6d8b">static + 64K disk thread</text>
         </g>
 
-        <g class="clickable evo-node" data-id="s5">
-          <rect class="node-final" x="718" y="18" width="148" height="52"/>
-          <text x="730" y="40" font-size="12" font-weight="700" fill="#fefbf2">5. Zero-CRT C</text>
-          <text class="mono" x="730" y="57" font-size="10.5" fill="#fefbf2">44.0 KB · 5 DLLs</text>
+        <g class="clickable evo-node" data-id="k4">
+          <rect class="node-box" x="556" y="16" width="150" height="64"/>
+          <text x="566" y="40" font-size="11.2" font-weight="700" fill="#003359">4. Zero-CRT C + PNG</text>
+          <text class="mono" x="566" y="59" font-size="10" fill="#4f6d8b">/NODEFAULTLIB · 9.7K ICO</text>
         </g>
 
-        <!-- Pruned Nodes -->
-        <g class="clickable evo-node" data-id="p1">
-          <rect class="node-pruned" x="16" y="138" width="196" height="56"/>
-          <text x="28" y="160" font-size="12" font-weight="700" fill="#ba3b2e">× 3 Icons &amp; GDI Flyout</text>
-          <text x="28" y="179" font-size="11" fill="#4f6d8b">Replaced by 1 icon + 4-line tip</text>
+        <g class="clickable evo-node" data-id="k5">
+          <rect class="node-final" x="716" y="16" width="150" height="64"/>
+          <text x="726" y="40" font-size="11.2" font-weight="700" fill="#fefbf2">5. Unpacked + Hot RAM</text>
+          <text class="mono" x="726" y="59" font-size="10" fill="#fefbf2">44.0 KB · 5 OS DLLs</text>
         </g>
 
-        <g class="clickable evo-node" data-id="p2">
-          <rect class="node-pruned" x="232" y="138" width="196" height="56"/>
-          <text x="244" y="160" font-size="12" font-weight="700" fill="#ba3b2e">× uxtheme Color Menus</text>
-          <text x="244" y="179" font-size="11" fill="#4f6d8b">Undocumented · brittle</text>
+        <!-- Bottom Lane: NOT USED -->
+        <g class="clickable evo-node" data-id="n1">
+          <rect class="node-pruned" x="76" y="146" width="150" height="64"/>
+          <text class="strike" x="86" y="170" font-size="11.2" font-weight="700" fill="#ba3b2e">PowerShell / WMI</text>
+          <text x="86" y="189" font-size="10.2" fill="#4f6d8b">spawns shells every 2s</text>
         </g>
 
-        <g class="clickable evo-node" data-id="p3">
-          <rect class="node-pruned" x="448" y="138" width="196" height="56"/>
-          <text x="460" y="160" font-size="12" font-weight="700" fill="#ba3b2e">× Rust std + Raw BMP</text>
-          <text x="460" y="179" font-size="11" fill="#4f6d8b">561.5 KB disk · 5.54 MB RAM</text>
+        <g class="clickable evo-node" data-id="n2">
+          <rect class="node-pruned" x="236" y="146" width="150" height="64"/>
+          <text class="strike" x="246" y="170" font-size="11.2" font-weight="700" fill="#ba3b2e">3 Icons / Flyout / Color</text>
+          <text x="246" y="189" font-size="10.2" fill="#4f6d8b">clutter · uxtheme APIs</text>
         </g>
 
-        <g class="clickable evo-node" data-id="p4">
-          <rect class="node-pruned" x="664" y="138" width="200" height="56"/>
-          <text x="676" y="160" font-size="12" font-weight="700" fill="#ba3b2e">× UPX / EmptyWorkingSet</text>
-          <text x="676" y="179" font-size="11" fill="#4f6d8b">AV risk · kills hot RAM pages</text>
+        <g class="clickable evo-node" data-id="n3">
+          <rect class="node-pruned" x="396" y="146" width="150" height="64"/>
+          <text class="strike" x="406" y="170" font-size="11.2" font-weight="700" fill="#ba3b2e">Heap Alloc / Blocking IO</text>
+          <text x="406" y="189" font-size="10.2" fill="#4f6d8b">leaks · USB wake freeze</text>
+        </g>
+
+        <g class="clickable evo-node" data-id="n4">
+          <rect class="node-pruned" x="556" y="146" width="150" height="64"/>
+          <text class="strike" x="566" y="170" font-size="11.2" font-weight="700" fill="#ba3b2e">Rust std + 300K BMP</text>
+          <text x="566" y="189" font-size="10.2" fill="#4f6d8b">561.5 KB · 5.54 MB RAM</text>
+        </g>
+
+        <g class="clickable evo-node" data-id="n5">
+          <rect class="node-pruned" x="716" y="146" width="150" height="64"/>
+          <text class="strike" x="726" y="170" font-size="11.2" font-weight="700" fill="#ba3b2e">UPX / EmptyWorkingSet</text>
+          <text x="726" y="189" font-size="10.2" fill="#4f6d8b">AV risk · pages kill switch</text>
         </g>
       </svg>
 
       <div class="readout">
-        <span id="evo-readout">Direct syscall pulls all processes once every 2s and resolves exclusive parent chains without spawning PowerShell.</span>
-        <span id="evo-tag" class="tag">KEPT</span>
+        <span id="evo-readout">Used: NtQuerySystemInformation reads all processes in 1 kernel call every 2s instead of spawning PowerShell.</span>
+        <span id="evo-tag" class="tag ok">KEPT</span>
       </div>
     </div>
   </section>
@@ -542,31 +572,42 @@
     <div class="sec-head">
       <h2>Binary &amp; Memory Breakdown</h2>
       <div class="tabs">
-        <button class="tab active" type="button" data-size="after">After: Zero-CRT C (44.0 KB)</button>
-        <button class="tab" type="button" data-size="before">Before: Rust + Raw ICO (561.5 KB)</button>
+        <button class="tab active" type="button" data-size="after">After: Zero-CRT C (44.0 KB / 3.08 MB)</button>
+        <button class="tab" type="button" data-size="before">Before: Rust v1.0 (561.5 KB / 5.54 MB)</button>
       </div>
     </div>
 
     <div class="board">
-      <svg viewBox="0 0 880 122" role="img" aria-label="Binary and memory proportions">
-        <!-- Row 1: Disk Binary -->
-        <text x="12" y="20" font-size="12" font-weight="700" fill="#003359">On-Disk Binary</text>
-        <text id="disk-summary" class="mono" x="868" y="20" text-anchor="end" font-size="12" font-weight="700" fill="#005fb2">45,056 B (.text+.rdata 27.0K | .rsrc 10.6K | tables 7.4K)</text>
-        <rect x="12" y="28" width="856" height="22" rx="5" fill="#e1f0fb" stroke="#bce2ff" stroke-width="1"/>
-        <rect id="seg-code" class="seg" x="12" y="28" width="42" height="22" rx="4" fill="#2c94e4"/>
-        <rect id="seg-rsrc" class="seg" x="54" y="28" width="16" height="22" fill="#e8842c"/>
-        <rect id="seg-hdr" class="seg" x="70" y="28" width="11" height="22" rx="3" fill="#003359"/>
+      <svg viewBox="0 0 880 164" role="img" aria-label="Binary and memory proportions before and after">
+        <!-- Row 1: Disk Binary (scale: 574,976 B = 856 px) -->
+        <text x="12" y="18" font-size="12" font-weight="700" fill="#003359">On-Disk Binary</text>
+        <text id="disk-summary" class="mono" x="868" y="18" text-anchor="end" font-size="11.5" font-weight="700" fill="#005fb2">45,056 B (44.0 KB, -92.2%)</text>
+        <rect x="12" y="25" width="856" height="22" rx="5" fill="#e1f0fb" stroke="#bce2ff" stroke-width="1"/>
+        <rect id="seg-code" class="seg" x="12" y="25" width="40" height="22" rx="4" fill="#2c94e4"/>
+        <rect id="seg-rsrc" class="seg" x="52" y="25" width="16" height="22" fill="#e8842c"/>
+        <rect id="seg-hdr" class="seg" x="68" y="25" width="11" height="22" rx="3" fill="#003359"/>
 
-        <!-- Row 2: Live Memory -->
-        <text x="12" y="76" font-size="12" font-weight="700" fill="#003359">Live Private Commit (3.08 MB · WorkingSetPrivate 2.45 MB)</text>
-        <text class="mono" x="868" y="76" text-anchor="end" font-size="12" font-weight="700" fill="#4f6d8b">Why ~1.8 MB is fixed Windows OS baseline</text>
-        <rect x="12" y="84" width="856" height="22" rx="5" fill="#e1f0fb" stroke="#bce2ff" stroke-width="1"/>
-        <rect x="12" y="84" width="500" height="22" rx="4" fill="#c4e1f7"/>
-        <text x="22" y="99" font-size="11" font-weight="700" fill="#003359">SHELL32.dll 25 OS DLLs (~1.80 MB)</text>
-        <rect x="512" y="84" width="211" height="22" fill="#2c94e4"/>
-        <text x="520" y="99" font-size="11" font-weight="700" fill="#fefbf2">Static + NT buf (~0.76 MB)</text>
-        <rect x="723" y="84" width="145" height="22" rx="4" fill="#003359"/>
-        <text x="731" y="99" font-size="11" font-weight="700" fill="#fefbf2">Stacks + GDI (~0.52 MB)</text>
+        <rect x="12" y="54" width="10" height="10" rx="2" fill="#2c94e4"/>
+        <text id="lbl-code" class="mono" x="26" y="63" font-size="10.5" fill="#003359">.text+.rdata 27.0K</text>
+        <rect x="220" y="54" width="10" height="10" rx="2" fill="#e8842c"/>
+        <text id="lbl-rsrc" class="mono" x="234" y="63" font-size="10.5" fill="#003359">PNG .rsrc 10.6K</text>
+        <rect x="428" y="54" width="10" height="10" rx="2" fill="#003359"/>
+        <text id="lbl-hdr" class="mono" x="442" y="63" font-size="10.5" fill="#003359">PE tables 7.4K</text>
+
+        <!-- Row 2: Live Memory (scale: 5,668 KB = 856 px) -->
+        <text x="12" y="102" font-size="12" font-weight="700" fill="#003359">Live Private Commit (PrivateMemorySize64)</text>
+        <text id="mem-summary" class="mono" x="868" y="102" text-anchor="end" font-size="11.5" font-weight="700" fill="#005fb2">3,156 KB (3.08 MB, -44.3%) · WorkingSetPrivate 2.45 MB</text>
+        <rect x="12" y="109" width="856" height="22" rx="5" fill="#e1f0fb" stroke="#bce2ff" stroke-width="1"/>
+        <rect id="seg-mem-os" class="seg" x="12" y="109" width="278" height="22" rx="4" fill="#c4e1f7"/>
+        <rect id="seg-mem-app" class="seg" x="290" y="109" width="118" height="22" fill="#2c94e4"/>
+        <rect id="seg-mem-misc" class="seg" x="408" y="109" width="80" height="22" rx="3" fill="#003359"/>
+
+        <rect x="12" y="138" width="10" height="10" rx="2" fill="#c4e1f7"/>
+        <text id="lbl-mem-os" class="mono" x="26" y="147" font-size="10.5" fill="#003359">SHELL32 25 OS DLLs ~1.80 MB</text>
+        <rect id="sw-mem-app" x="280" y="138" width="10" height="10" rx="2" fill="#2c94e4"/>
+        <text id="lbl-mem-app" class="mono" x="294" y="147" font-size="10.5" fill="#003359">Static + NT buf ~0.76 MB</text>
+        <rect x="576" y="138" width="10" height="10" rx="2" fill="#003359"/>
+        <text id="lbl-mem-misc" class="mono" x="590" y="147" font-size="10.5" fill="#003359">Stacks + GDI ~0.52 MB</text>
       </svg>
     </div>
   </section>
@@ -678,22 +719,16 @@ AgentWatchdog.exe --snapshot --out snapshot.tsv</pre>
     nTargets.setAttribute("stroke", "#003359");
     txtTgtTitle.setAttribute("fill", "#003359");
     txtTgtTitle.textContent = "Target Processes";
-    txtTgtSub.textContent = "keeps Antigravity main win";
+    txtTgtSub.textContent = "Idle — ready on click";
 
     if (mode === "normal") {
       txtClaude.textContent = "3. Claude (2.5 GB)";
       trayVc.textContent = "2.5";
       txtEngine.setAttribute("fill", "#336b07");
-      txtEngine.textContent = "State: Normal";
+      txtEngine.textContent = "State: Normal (64-bit int)";
       tip1.textContent = "Sys   CPU  9% | RAM 23%";
       tip2.textContent = "Agent AGY 1.4G | CLD 2.5G";
       tip3.textContent = "Disk  F: 63% | Free 689G";
-      setEdge(eKillTgt, "edge-flow", "arr-blue");
-      nTargets.setAttribute("fill", "#eefbff");
-      nTargets.setAttribute("stroke", "#336b07");
-      txtTgtTitle.setAttribute("fill", "#336b07");
-      txtTgtTitle.textContent = "Claude Terminated";
-      txtTgtSub.textContent = "Antigravity window kept";
       readoutEl.textContent = "2s process path and 30s disk worker merge cleanly with 0 heap allocations.";
       tagEl.className = "tag ok";
       tagEl.textContent = "NORMAL";
@@ -718,6 +753,7 @@ AgentWatchdog.exe --snapshot --out snapshot.tsv</pre>
       setEdge(eClsEng, "edge-flow edge-red", "arr-red");
       setEdge(eEngTray, "edge-flow edge-red", "arr-red");
       setEdge(eEngKill, "edge-flow edge-red", "arr-red");
+      setEdge(eKillTgt, "edge-flow edge-red", "arr-red");
       rowClaude.setAttribute("fill", "#fee9e5");
       rowClaude.setAttribute("stroke", "#ba3b2e");
       txtClaude.setAttribute("fill", "#ba3b2e");
@@ -735,12 +771,11 @@ AgentWatchdog.exe --snapshot --out snapshot.tsv</pre>
       tip1.textContent = "[RED] CPU 89% | RAM 34%";
       tip2.textContent = "Agent AGY 1.4G | CLD 9.8G";
       tip3.textContent = "Disk  F: 63% | Free 689G";
-      setEdge(eKillTgt, "edge-flow", "arr-blue");
-      nTargets.setAttribute("fill", "#eefbff");
-      nTargets.setAttribute("stroke", "#336b07");
-      txtTgtTitle.setAttribute("fill", "#336b07");
-      txtTgtTitle.textContent = "Claude Terminated";
-      txtTgtSub.textContent = "Antigravity window kept";
+      nTargets.setAttribute("fill", "#fee9e5");
+      nTargets.setAttribute("stroke", "#ba3b2e");
+      txtTgtTitle.setAttribute("fill", "#ba3b2e");
+      txtTgtTitle.textContent = "Target: Claude (41 procs)";
+      txtTgtSub.textContent = "Click Kill Switch above";
       nKill.setAttribute("fill", "#fee9e5");
       nKill.setAttribute("stroke", "#ba3b2e");
       killPulse.setAttribute("visibility", "visible");
@@ -807,17 +842,18 @@ AgentWatchdog.exe --snapshot --out snapshot.tsv</pre>
     }
   });
 
-  /* ---- 2. Subtraction DAG Inspector ---- */
+  /* ---- 2. Kept vs. Not Used DAG Inspector ---- */
   var evoNotes = {
-    s1: ["Direct syscall pulls all processes once every 2s and resolves exclusive parent chains without spawning PowerShell.", "KEPT", ""],
-    s2: ["Matches executable path in HKCU\\Control Panel\\NotifyIconSettings and sets IsPromoted = 1 so Windows 11 shows it.", "KEPT", ""],
-    s3: ["Black/white 32x32 bitmap icon + aligned 4-line native tooltip + plain Windows MF_STRING menus.", "KEPT", ""],
-    s4: ["HIGH_PRIORITY_CLASS + static tables + 64-bit integer math + isolated 64 KB disk thread behind SRWLOCK.", "KEPT", "ok"],
-    s5: ["Pure C compiled with /NODEFAULTLIB (WinMainCRTStartup) and 9.7 KB indexed-PNG ICO. Zero external libraries.", "FINAL", "ok"],
-    p1: ["Pruned: 3 separate taskbar badges cluttered the tray, and a custom dark GDI flyout window added unnecessary surface area.", "DELETED", "red"],
-    p2: ["Pruned: Color-coded MF_OWNERDRAW menus relied on undocumented uxtheme.dll ordinals #135/#136.", "DELETED", "red"],
-    p3: ["Pruned: Crate-free Rust still linked 256 KB of std/runtime; uncompressed 256x256 icon bitmap alone cost 300 KB.", "DELETED", "red"],
-    p4: ["Rejected: UPX triggers false AV alerts on unsigned EXEs; EmptyWorkingSet evicts hot Kill Switch pages to disk.", "REJECTED", "red"]
+    k1: ["Used: NtQuerySystemInformation reads all processes in 1 kernel call every 2s and walks parent PIDs once.", "KEPT", "ok"],
+    n1: ["Not used: Spawning PowerShell or WMI every 2s creates noticeable CPU spikes and heavy IPC overhead.", "NOT USED", "red"],
+    k2: ["Used: 1 monochrome tray icon (red/orange on alerts), NotifyIconSettings IsPromoted=1, and native MF_STRING menus.", "KEPT", "ok"],
+    n2: ["Not used: 3 cluttered tray icons, a custom GDI popup window, and brittle undocumented uxtheme.dll color hooks.", "NOT USED", "red"],
+    k3: ["Used: Pre-allocated static tables + 64-bit integer math + isolated 64 KB-stack disk thread behind SRWLOCK.", "KEPT", "ok"],
+    n3: ["Not used: Per-tick HeapAlloc calls or blocking GetDiskFreeSpaceExW on the UI thread when USB drives sleep.", "NOT USED", "red"],
+    k4: ["Used: Pure C compiled with /NODEFAULTLIB (WinMainCRTStartup) and 9.7 KB indexed-PNG ICO resource.", "KEPT", "ok"],
+    n4: ["Not used: Crate-free Rust (256 KB static runtime) + uncompressed 256x256 BMP icon (300 KB) + 2 MB buffer.", "NOT USED", "red"],
+    k5: ["Used: Clean unpacked PE importing 5 Windows DLLs, with working-set trimming omitted so hot Kill Switch pages stay in RAM.", "FINAL", "ok"],
+    n5: ["Not used: UPX packers (AV false positives on unsigned EXEs) and EmptyWorkingSet (risks paging out hot recovery code).", "NOT USED", "red"]
   };
   var evoNodes = document.querySelectorAll(".evo-node");
   var evoReadout = document.getElementById("evo-readout");
@@ -836,31 +872,65 @@ AgentWatchdog.exe --snapshot --out snapshot.tsv</pre>
     });
   });
 
-  /* ---- 3. Binary Breakdown Toggle ---- */
+  /* ---- 3. Binary & Memory Breakdown Toggle ---- */
   var sizeBtns = document.querySelectorAll("[data-size]");
   var segCode = document.getElementById("seg-code");
   var segRsrc = document.getElementById("seg-rsrc");
   var segHdr = document.getElementById("seg-hdr");
   var diskSummary = document.getElementById("disk-summary");
+  var lblCode = document.getElementById("lbl-code");
+  var lblRsrc = document.getElementById("lbl-rsrc");
+  var lblHdr = document.getElementById("lbl-hdr");
+
+  var segMemApp = document.getElementById("seg-mem-app");
+  var segMemMisc = document.getElementById("seg-mem-misc");
+  var swMemApp = document.getElementById("sw-mem-app");
+  var memSummary = document.getElementById("mem-summary");
+  var lblMemApp = document.getElementById("lbl-mem-app");
+  var lblMemMisc = document.getElementById("lbl-mem-misc");
 
   sizeBtns.forEach(function (b) {
     b.addEventListener("click", function () {
       var mode = b.getAttribute("data-size");
       sizeBtns.forEach(function (x) { x.classList.toggle("active", x === b); });
       if (mode === "after") {
-        segCode.setAttribute("width", "42");
-        segRsrc.setAttribute("x", "54");
+        segCode.setAttribute("width", "40");
+        segRsrc.setAttribute("x", "52");
         segRsrc.setAttribute("width", "16");
-        segHdr.setAttribute("x", "70");
+        segHdr.setAttribute("x", "68");
         segHdr.setAttribute("width", "11");
-        diskSummary.textContent = "45,056 B (.text+.rdata 27.0K | .rsrc 10.6K | tables 7.4K)";
+        diskSummary.textContent = "45,056 B (44.0 KB, -92.2%)";
+        lblCode.textContent = ".text+.rdata 27.0K";
+        lblRsrc.textContent = "PNG .rsrc 10.6K";
+        lblHdr.textContent = "PE tables 7.4K";
+
+        segMemApp.setAttribute("fill", "#2c94e4");
+        segMemApp.setAttribute("width", "118");
+        segMemMisc.setAttribute("x", "408");
+        segMemMisc.setAttribute("width", "80");
+        swMemApp.setAttribute("fill", "#2c94e4");
+        memSummary.textContent = "3,156 KB (3.08 MB, -44.3%) · WorkingSetPrivate 2.45 MB";
+        lblMemApp.textContent = "Static + NT buf ~0.76 MB";
+        lblMemMisc.textContent = "Stacks + GDI ~0.52 MB";
       } else {
-        segCode.setAttribute("width", "390");
-        segRsrc.setAttribute("x", "402");
-        segRsrc.setAttribute("width", "457");
-        segHdr.setAttribute("x", "859");
-        segHdr.setAttribute("width", "9");
-        diskSummary.textContent = "574,976 B (.text+.rdata 256K | raw BMP .rsrc 300K | tables 19K)";
+        segCode.setAttribute("width", "381");
+        segRsrc.setAttribute("x", "393");
+        segRsrc.setAttribute("width", "447");
+        segHdr.setAttribute("x", "840");
+        segHdr.setAttribute("width", "28");
+        diskSummary.textContent = "574,976 B (561.5 KB)";
+        lblCode.textContent = "Rust std + code 256.0K";
+        lblRsrc.textContent = "Raw BMP .rsrc 300.0K";
+        lblHdr.textContent = "PE tables 19.0K";
+
+        segMemApp.setAttribute("fill", "#e8842c");
+        segMemApp.setAttribute("width", "525");
+        segMemMisc.setAttribute("x", "815");
+        segMemMisc.setAttribute("width", "53");
+        swMemApp.setAttribute("fill", "#e8842c");
+        memSummary.textContent = "5,668 KB (5.54 MB) · Rust runtime + 2 MB buffer";
+        lblMemApp.textContent = "2 MB NT buf + Rust tables ~3.40 MB";
+        lblMemMisc.textContent = "Heap + stack ~0.34 MB";
       }
     });
   });
