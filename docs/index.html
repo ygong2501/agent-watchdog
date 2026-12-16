@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent Watchdog — 开发历程与设计说明</title>
-<meta name="description" content="43.5 KB 纯 C 无运行库 Windows 11 系统托盘看门狗的制作过程与工程取舍。">
+<title>Agent Watchdog — Development Story</title>
+<meta name="description" content="How a 44 KB Windows 11 tray resource monitor and kill switch evolved from a 561 KB prototype into zero-CRT C.">
 <link rel="icon" type="image/png" href="./logo.png">
 <style>
   :root {
@@ -17,12 +17,10 @@
     --muted: #94A3B8;
     --dim: #64748B;
     --accent: #38BDF8;
-    --red: #DC2626;
     --red-bright: #EF4444;
-    --orange: #D97706;
     --orange-soft: #F59E0B;
     --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
-    --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+    --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
   }
 
   * { box-sizing: border-box; }
@@ -32,7 +30,7 @@
     background: var(--bg);
     color: var(--text);
     font-family: var(--sans);
-    line-height: 1.75;
+    line-height: 1.7;
   }
 
   a { color: var(--accent); text-decoration: none; }
@@ -82,7 +80,7 @@
     border-radius: 18px;
     border: 1px solid var(--border);
   }
-  h1 { margin: 0 0 12px; font-size: clamp(26px, 4vw, 36px); line-height: 1.25; }
+  h1 { margin: 0 0 12px; font-size: clamp(26px, 4vw, 36px); line-height: 1.2; }
   .lead { margin: 0 0 22px; font-size: 16px; color: var(--muted); max-width: 66ch; }
   .cta-row { display: flex; flex-wrap: wrap; gap: 12px; }
   .btn {
@@ -315,10 +313,10 @@
       <span>Agent Watchdog</span>
     </div>
     <nav class="navlinks">
-      <a href="#preview">托盘样式</a>
-      <a href="#journey">制作过程</a>
-      <a href="#footprint">体积和内存</a>
-      <a href="#verify">检查方法</a>
+      <a href="#preview">Tray Preview</a>
+      <a href="#journey">History</a>
+      <a href="#footprint">Footprint</a>
+      <a href="#verify">Verification</a>
       <a href="https://github.com/ygong2501/agent-watchdog">GitHub</a>
     </nav>
   </div>
@@ -331,46 +329,46 @@
       <div>
         <h1>Agent Watchdog</h1>
         <p class="lead">
-          一台 Windows 11 电脑同时开着 Antigravity、Claude Code、终端窗口和 Windows Linux 子系统时，其中一组偶尔会持续吃光内存甚至卡住桌面。这个小工具常驻在右下角任务栏外层，用来盯着它们的资源和硬盘空间，必要时直接关掉失控那一组。下面记录了它从 561 KB 缩减到 43.5 KB 的完整过程。
+          Running Antigravity, Claude Code, terminal shells, and Windows Subsystem for Linux on one machine can let a runaway child process consume gigabytes of memory and freeze the desktop. Agent Watchdog sits in the Windows 11 system tray to track each process family and disk drive, with a left-click kill switch ready when something goes wrong. Below is how the tool went from a 561 KB prototype to a 44 KB zero-runtime C executable.
         </p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="https://github.com/ygong2501/agent-watchdog/releases/latest">下载 v1.0.0 正式版</a>
-          <a class="btn" href="https://github.com/ygong2501/agent-watchdog">查看源码仓库</a>
+          <a class="btn btn-primary" href="https://github.com/ygong2501/agent-watchdog/releases/latest">Download v1.0.0</a>
+          <a class="btn" href="https://github.com/ygong2501/agent-watchdog">View Source</a>
         </div>
       </div>
     </div>
 
     <div class="metrics">
       <div class="metric-card">
-        <div class="metric-val">43.5 KB</div>
-        <div class="metric-lbl">安装后单个程序（44,544 字节）</div>
+        <div class="metric-val">44.0 KB</div>
+        <div class="metric-lbl">Single executable (45,056 bytes)</div>
       </div>
       <div class="metric-card">
-        <div class="metric-val">23.8 KB</div>
-        <div class="metric-lbl">绿色分发压缩包（24,318 字节）</div>
+        <div class="metric-val">23.6 KB</div>
+        <div class="metric-lbl">Zip package (24,197 bytes)</div>
       </div>
       <div class="metric-card">
         <div class="metric-val">2.45 MB</div>
-        <div class="metric-lbl">任务管理器活动私有工作集</div>
+        <div class="metric-lbl">Active private working set</div>
       </div>
       <div class="metric-card">
-        <div class="metric-val">5 个</div>
-        <div class="metric-lbl">仅导入 Windows 自带系统库</div>
+        <div class="metric-val">5 DLLs</div>
+        <div class="metric-lbl">Only Windows system libraries</div>
       </div>
     </div>
   </section>
 
   <section id="preview">
-    <h2>右下角托盘效果</h2>
+    <h2>System Tray Behavior</h2>
     <p class="sec-intro">
-      点击下面三种状态，可以切换任务栏小图标的颜色、四行悬停提示，以及左键点开的一级急停菜单。
+      Select one of the three states below to inspect how the taskbar badge, aligned four-line tooltip, and left-click kill switch menu change.
     </p>
 
     <div class="sim-panel">
       <div class="sim-controls">
-        <button class="sim-btn active" data-mode="normal">正常状态</button>
-        <button class="sim-btn" data-mode="red">全局红警（单组或全机超限）</button>
-        <button class="sim-btn" data-mode="orange">磁盘橙警（硬盘剩余不足 20%）</button>
+        <button class="sim-btn active" data-mode="normal">Normal Load</button>
+        <button class="sim-btn" data-mode="red">Red Alert (CPU, RAM, or Family Limit)</button>
+        <button class="sim-btn" data-mode="orange">Orange Alert (Disk Free &lt;= 20%)</button>
       </div>
 
       <div class="sim-stage">
@@ -378,8 +376,8 @@
           <div class="win-tooltip" id="sim-tooltip"></div>
           <div class="win-taskbar">
             <span style="color:#94A3B8;">^</span>
-            <span>中</span>
-            <div class="tray-badge" id="sim-badge" title="点击切换示例状态">
+            <span>ENG</span>
+            <div class="tray-badge" id="sim-badge" title="Click to cycle states">
               <div class="row"><span class="k">A</span><span id="sim-agy">1.4</span></div>
               <div class="divider"></div>
               <div class="row"><span class="k">C</span><span id="sim-cld">2.5</span></div>
@@ -394,93 +392,93 @@
   </section>
 
   <section id="journey">
-    <h2>从原型到正式版的制作过程</h2>
+    <h2>How It Was Built</h2>
     <p class="sec-intro">
-      每一处改动都只解决一个具体问题。过程中做过几次过重的设计，后来全部删掉了。
+      Each step addressed a concrete failure mode or removed unnecessary UI complexity added earlier.
     </p>
 
     <div class="timeline">
       <article class="stage">
-        <h3>1. 直接向内核查询进程，避免子进程重复算账</h3>
+        <h3>1. Reading the kernel process table directly</h3>
         <p>
-          程序启动后向 <code>ntdll.dll</code> 取出 <code>NtQuerySystemInformation</code> 接口，每次采样只发一次系统调用就拿到全部进程的编号、父进程编号、创建时间、处理器时间和私有提交内存。整个采样过程不拉起 PowerShell 或命令行子进程。
+          Spawning PowerShell or Windows Management Instrumentation every two seconds would turn the monitor itself into a background load source. Instead, the program resolves <code>NtQuerySystemInformation</code> from <code>ntdll.dll</code> at startup and retrieves all process IDs, parent IDs, creation times, processor times, and private commit bytes in one system call.
         </p>
         <p>
-          拿到进程列表后，程序顺着父进程编号往上回溯并核对父进程创建时间不晚于子进程。归类顺序固定为：先算 Windows Linux 子系统，再算 Antigravity 和 Claude，最后算独立终端。同一个子工具只放进一个分组，不会在两个组里重复算两遍；并且给 Antigravity 单独记录主窗口以外的派生子进程，点子工具急停时编辑器主窗口不会关闭。
-        </p>
-      </article>
-
-      <article class="stage">
-        <h3>2. 让图标直接停留在任务栏外层</h3>
-        <p>
-          Windows 11 默认把新托盘图标放进向上箭头里的折叠区。程序添加图标后扫描注册表 <code>HKCU\Control Panel\NotifyIconSettings</code> 中路径匹配的项，把 <code>IsPromoted</code> 设为 <code>1</code> 并通知桌面刷新，让图标直接显示在任务栏外层。同时监听 <code>TaskbarCreated</code> 消息，资源管理器重启后自动重新挂载。
+          To avoid counting a child process twice when a terminal opens inside an agent, each process walks up its parent chain while verifying the parent started no later than the child. Groups are matched in fixed priority: Windows Subsystem for Linux first, then Antigravity and Claude, and finally standalone terminals. Child processes under Antigravity are tracked separately so stopping runaway tools keeps the main editor window open.
         </p>
       </article>
 
       <article class="stage">
-        <h3>3. 删掉过重和多余的界面</h3>
+        <h3>2. Keeping the icon outside the Windows 11 overflow tray</h3>
         <p>
-          早期先后尝试过三种界面做法：先是在任务栏并排放了三个彩色小图标，后来又用图形接口自己画了一张深色无边框弹出卡片，接着还用未公开的 <code>uxtheme.dll</code> 序号给每个进程分组做彩色菜单。这些做法让界面复杂，也增加了崩溃和主题兼容性风险。
-        </p>
-        <p>
-          最后决定把彩色自绘和自定义弹窗全部删除。界面只保留一个黑白双行数字小图标（仅在红警和橙警时整格变色）、用等宽数字空格对齐的四行原生悬停文字，以及标准的 Windows 原生纯文本菜单，把非信息的阈值和自启开关收进 <code>Preferences (偏好设置)</code> 子菜单。
+          Windows 11 hides new notification icons behind the chevron button by default. After registering the tray icon, the program scans <code>HKCU\Control Panel\NotifyIconSettings</code> for entries matching its executable path, sets <code>IsPromoted</code> to <code>1</code>, and broadcasts <code>TraySettings</code> so the numbers stay visible on the main taskbar. It also handles <code>TaskbarCreated</code> so the icon recovers if Explorer restarts.
         </p>
       </article>
 
       <article class="stage">
-        <h3>4. 保证程序在系统高负载时自己不崩</h3>
+        <h3>3. Removing overengineered UI layers</h3>
         <p>
-          启动后程序把自己设为高优先级进程、把主线程设为最高优先级，让失控程序占满处理器时急停菜单依然能打开。每两秒一次的采样、绘图和排版全部使用编译期划好的静态数组与栈缓冲，不做动态堆内存申请。
+          Three earlier UI designs were built and discarded. First came three separate colored tray icons, followed by a custom borderless dark flyout popup window, and then owner-drawn color-coded menus relying on undocumented theme ordinals in <code>uxtheme.dll</code>.
         </p>
         <p>
-          进程表缓冲使用 <code>VirtualAlloc</code> 按需扩展，极端内存耗尽失败时只跳过当前采样而不退出程序；全程序不用浮点数；扫描各盘符容量放到一条只有 <code>64 KB</code> 栈的低优先级独立线程里每 30 秒执行一次，通过非阻塞读写锁 <code>SRWLOCK</code> 传回主线程，避免休眠中的外接硬盘卡死左键急停开关（左键点击图标或按 <code>Ctrl + Alt + End</code> 打开）。
+          All custom popup windows, color-coded bars, and owner-drawn menus were deleted. The final design uses a plain black-and-white numeric badge (turning red or orange only for global alerts), a figure-space-aligned four-line native tooltip, and standard Windows text menus with settings isolated in a <code>Preferences</code> submenu.
         </p>
       </article>
 
       <article class="stage">
-        <h3>5. 改写为禁用默认运行时的纯 C 程序并压缩图标</h3>
+        <h3>4. Designing the monitor not to crash under load</h3>
         <p>
-          Rust 版本虽然没有外部包依赖，编出来仍有 <code>561.5 KB</code>，常驻提交内存约 <code>5.54 MB</code>。用 <code>dumpbin</code> 查看发现，未压缩的 <code>256×256</code> 图标占了约 <code>300 KB</code>，静态标准库占了另外 <code>256 KB</code>。
+          A watchdog fails if it freezes at the exact moment another tool exhausts memory or processor cores. On startup, the process raises itself to <code>HIGH_PRIORITY_CLASS</code> and sets the message loop thread to <code>THREAD_PRIORITY_HIGHEST</code>. All process slots, hash tables, and text buffers live in pre-allocated static memory, so every two-second refresh makes zero heap allocations.
         </p>
         <p>
-          正式版改为纯 C 语言编写，编译时禁用默认 C 运行时（<code>/NODEFAULTLIB</code>），直接从 <code>WinMainCRTStartup</code> 进入。同时将图标中的 <code>256×256</code> 大图改成 64 色索引调色板的 PNG 存进 <code>.ico</code> 文件（<code>16×16</code> 与 <code>32×32</code> 保留位图以兼容系统接口），全文件压到 <code>44,544</code> 字节，压缩包 <code>24,318</code> 字节。过程中故意不用 UPX 加壳，避免杀毒软件误报并保留代码页共享。
+          The process table buffer grows via <code>VirtualAlloc</code> when needed and safely skips a tick if an allocation ever fails. All percentages and byte rates use 64-bit integer arithmetic with no floating-point instructions. Disk polling runs every 30 seconds on a separate low-priority thread with a <code>64 KB</code> stack reservation behind a non-blocking <code>SRWLOCK</code>, so a sleeping external drive never blocks left-clicking the kill switch or pressing <code>Ctrl + Alt + End</code>.
+        </p>
+      </article>
+
+      <article class="stage">
+        <h3>5. Rewriting in zero-CRT C and compressing the logo without packers</h3>
+        <p>
+          The first release build was written in dependency-free Rust and still weighed <code>561.5 KB</code> on disk with <code>5.54 MB</code> of private commit. Inspecting the binary with <code>dumpbin</code> showed that an uncompressed <code>256×256</code> icon frame took <code>300 KB</code>, while the static standard library and runtime took another <code>256 KB</code>.
+        </p>
+        <p>
+          Rewriting the program in pure C with <code>/NODEFAULTLIB</code> and entry point <code>WinMainCRTStartup</code> removed the entire C runtime. Converting the <code>256×256</code> icon frame into a 64-color indexed PNG embedded in the <code>.ico</code> resource shrank the icon to <code>9.7 KB</code>. UPX and similar executable packers were avoided to prevent false positives from security scanners and preserve shared code pages.
         </p>
       </article>
     </div>
   </section>
 
   <section id="footprint">
-    <h2>体积与内存对比</h2>
+    <h2>Size and Memory Breakdown</h2>
     <p class="sec-intro">
-      下面数值均为同一台 Windows 11 机器上的实测结果，没有通过主动清理工作集接口来虚降任务管理器读数。
+      All numbers below were measured on the same Windows 11 host without calling working-set eviction APIs to artificially deflate Task Manager readings.
     </p>
 
     <div class="compare-box">
       <div>
         <div class="bar-group-title">
-          <span>单文件体积</span>
-          <span class="mono">574,976 B -&gt; 44,544 B</span>
+          <span>Executable size (no packer)</span>
+          <span class="mono">574,976 B -&gt; 45,056 B</span>
         </div>
-        <div class="bar-track"><div class="bar-fill bar-old" style="width:100%">Rust 无外部包版本 · 561.5 KB</div></div>
-        <div class="bar-track"><div class="bar-fill bar-new" style="width:8%">纯 C 无运行时版本 · 43.5 KB</div></div>
+        <div class="bar-track"><div class="bar-fill bar-old" style="width:100%">Rust build without crates · 561.5 KB</div></div>
+        <div class="bar-track"><div class="bar-fill bar-new" style="width:8%">Zero-CRT C build · 44.0 KB</div></div>
       </div>
 
       <div>
         <div class="bar-group-title">
-          <span>资源段体积（图标与版本信息）</span>
+          <span>Resource section (icon and version metadata)</span>
           <span class="mono">307,200 B -&gt; 10,828 B</span>
         </div>
-        <div class="bar-track"><div class="bar-fill bar-old" style="width:54%">未压缩点阵图标 · 300 KB</div></div>
-        <div class="bar-track"><div class="bar-fill bar-new" style="width:4%">压缩索引 PNG 图标 · 10.6 KB</div></div>
+        <div class="bar-track"><div class="bar-fill bar-old" style="width:54%">Uncompressed bitmap ICO · 300 KB</div></div>
+        <div class="bar-track"><div class="bar-fill bar-new" style="width:4%">16/32 DIB + 256 indexed PNG · 10.6 KB</div></div>
       </div>
 
       <div>
         <div class="bar-group-title">
-          <span>私有提交内存（PrivateMemorySize64）</span>
+          <span>Private commit memory (PrivateMemorySize64)</span>
           <span class="mono">5,668 KB -&gt; 3,156 KB</span>
         </div>
-        <div class="bar-track"><div class="bar-fill bar-old" style="width:85%">Rust 标准库加 2 MB 预占缓冲 · 5.54 MB</div></div>
-        <div class="bar-track"><div class="bar-fill bar-new" style="width:47%">纯 C 正式版（活动私有工作集 2.45 MB）· 3.08 MB</div></div>
+        <div class="bar-track"><div class="bar-fill bar-old" style="width:85%">Rust runtime + 2 MB buffer · 5.54 MB</div></div>
+        <div class="bar-track"><div class="bar-fill bar-new" style="width:47%">Zero-CRT C (2.45 MB working set) · 3.08 MB</div></div>
       </div>
     </div>
 
@@ -488,26 +486,26 @@
       <table>
         <thead>
           <tr>
-            <th>运行时内存构成</th>
-            <th>大小</th>
-            <th>说明</th>
+            <th>Memory component</th>
+            <th>Size</th>
+            <th>Reason</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><code>SHELL32.dll</code> 拖带的 25 个系统动态库私有页</td>
-            <td class="mono">约 1.8 MB</td>
-            <td>调用系统托盘接口 <code>Shell_NotifyIconW</code> 时由操作系统自动加载</td>
+            <td>Windows 11 <code>SHELL32.dll</code> dependency baseline (25 system DLLs)</td>
+            <td class="mono">~1.8 MB</td>
+            <td>Loaded automatically when calling <code>Shell_NotifyIconW</code></td>
           </tr>
           <tr>
-            <td>静态进程与历史查询表及 <code>NtQuerySystemInformation</code> 缓冲</td>
-            <td class="mono">约 760 KB</td>
-            <td>固定分配一次，每 2 秒刷新不再申请新内存</td>
+            <td>Static process tables and <code>NtQuerySystemInformation</code> buffer</td>
+            <td class="mono">~760 KB</td>
+            <td>Allocated once so two-second refreshes perform zero heap allocations</td>
           </tr>
           <tr>
-            <td>热代码页保留在物理内存中</td>
-            <td class="mono">不主动换出</td>
-            <td>不调用清工作集接口，避免电脑卡顿时急停菜单无法及时打开</td>
+            <td>Resident code pages kept in RAM</td>
+            <td class="mono">No eviction</td>
+            <td>Working-set trimming is disabled so the kill switch opens immediately under memory pressure</td>
           </tr>
         </tbody>
       </table>
@@ -515,9 +513,9 @@
   </section>
 
   <section id="verify">
-    <h2>自行验证方法</h2>
+    <h2>Verification Commands</h2>
     <p class="sec-intro">
-      下载可执行文件后，可以用下面几条 Windows 自带与编译器工具命令核对区段、依赖库、图标和实际监控数字：
+      Anyone can inspect the compiled executable with Windows SDK and Visual Studio tools:
     </p>
 
 <pre>dumpbin /summary AgentWatchdog.exe
@@ -529,22 +527,22 @@ dir AgentWatchdog.exe AgentWatchdog_v1.0.zip</pre>
       <table>
         <thead>
           <tr>
-            <th>检查项目</th>
-            <th>实测输出</th>
+            <th>Check</th>
+            <th>Expected output</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td><code>dumpbin /imports</code></td>
-            <td class="mono">仅包含 KERNEL32.dll、USER32.dll、GDI32.dll、SHELL32.dll、ADVAPI32.dll</td>
+            <td class="mono">KERNEL32.dll, USER32.dll, GDI32.dll, SHELL32.dll, ADVAPI32.dll only</td>
           </tr>
           <tr>
-            <td><code>dumpbin /summary</code> 区段</td>
-            <td class="mono">.text、.data、.pdata、.idata、.rsrc、.reloc（无任何加壳区段）</td>
+            <td><code>dumpbin /summary</code></td>
+            <td class="mono">.text, .data, .pdata, .idata, .rsrc, .reloc (no packer sections)</td>
           </tr>
           <tr>
-            <td>连续采样进程内存与句柄</td>
-            <td class="mono">PrivateMemorySize64 = 3156 KB，WorkingSetPrivate = 2512 KB，GDI = 15，USER = 7</td>
+            <td>Live memory and handle stability</td>
+            <td class="mono">PrivateMemorySize64 3,156 KB, WorkingSetPrivate 2,512 KB, GDI 15, USER 7</td>
           </tr>
         </tbody>
       </table>
@@ -565,19 +563,19 @@ dir AgentWatchdog.exe AgentWatchdog_v1.0.zip</pre>
       cld: "2.5",
       cls: "",
       tip:
-        "全机负载\u3000CPU \u20079%｜内存 23% (30G)\n" +
-        "智能工具\u3000AGY 1.4G｜CLD 2.5G\n" +
-        "终端环境\u3000TRM \u200797M｜WSL 7M\n" +
-        "最满磁盘\u3000F盘 63%｜剩余 689G",
+        "Sys   CPU \u20079% | RAM 23% (30G)\n" +
+        "Agent AGY 1.4G | CLD 2.5G\n" +
+        "Shell TRM \u200797M | WSL 7M\n" +
+        "Disk  F: 63% | Free 689G",
       menu: [
-        { text: "KILL SWITCH — 一级急停开关 (按 1-4 直达)", head: true },
+        { text: "KILL SWITCH (Press 1-4)", head: true },
         { sep: true },
-        { text: "[1] 急停 Claude 全家族", right: "2.50 GB (27 进程)" },
-        { text: "[2] 急停 Antigravity 子工具", right: "0.95 GB (17 进程，保主窗口)" },
-        { text: "[3] 急停 独立终端 全家族", right: "97 MB (17 进程)" },
-        { text: "[4] 关闭 WSL 子系统", right: "7 MB (1 进程)" },
+        { text: "[1] Kill Claude Family", right: "2.50 GB (27 procs)" },
+        { text: "[2] Kill Antigravity Tools", right: "0.95 GB (17 procs, keeps window)" },
+        { text: "[3] Kill Standalone Terminals", right: "97 MB (17 procs)" },
+        { text: "[4] Shutdown WSL", right: "7 MB (1 procs)" },
         { sep: true },
-        { text: "[9] 全部急停 (含确认框)", right: "" }
+        { text: "[9] Kill All (Confirm)", right: "" }
       ]
     },
     red: {
@@ -585,20 +583,20 @@ dir AgentWatchdog.exe AgentWatchdog_v1.0.zip</pre>
       cld: "9.8",
       cls: "red",
       tip:
-        "[红警]\u3000\u3000CPU 89%｜内存 34% (43G)\n" +
-        "智能工具\u3000AGY 1.5G｜CLD 9.8G\n" +
-        "终端环境\u3000TRM 120M｜WSL 18M\n" +
-        "最满磁盘\u3000F盘 63%｜剩余 689G",
+        "[RED] CPU 89% | RAM 34% (43G)\n" +
+        "Agent AGY 1.5G | CLD 9.8G\n" +
+        "Shell TRM 120M | WSL 18M\n" +
+        "Disk  F: 63% | Free 689G",
       menu: [
-        { text: "KILL SWITCH — 一级急停开关 (按 1-4 直达)", head: true },
+        { text: "KILL SWITCH (Press 1-4)", head: true },
         { sep: true },
-        { text: "[!] 一键斩杀超限失控家族", right: "释放 9.80 GB", alert: true },
-        { text: "[1] 急停 Claude 全家族", right: "9.80 GB (41 进程)" },
-        { text: "[2] 急停 Antigravity 子工具", right: "1.02 GB (18 进程，保主窗口)" },
-        { text: "[3] 急停 独立终端 全家族", right: "120 MB (17 进程)" },
-        { text: "[4] 关闭 WSL 子系统", right: "18 MB (1 进程)" },
+        { text: "[!] Kill Over-Limit Families", right: "Free 9.80 GB", alert: true },
+        { text: "[1] Kill Claude Family", right: "9.80 GB (41 procs)" },
+        { text: "[2] Kill Antigravity Tools", right: "1.02 GB (18 procs, keeps window)" },
+        { text: "[3] Kill Standalone Terminals", right: "120 MB (17 procs)" },
+        { text: "[4] Shutdown WSL", right: "18 MB (1 procs)" },
         { sep: true },
-        { text: "[9] 全部急停 (含确认框)", right: "" }
+        { text: "[9] Kill All (Confirm)", right: "" }
       ]
     },
     orange: {
@@ -606,19 +604,19 @@ dir AgentWatchdog.exe AgentWatchdog_v1.0.zip</pre>
       cld: "2.5",
       cls: "orange",
       tip:
-        "[橙警]\u3000\u3000CPU 12%｜内存 24% (31G)\n" +
-        "智能工具\u3000AGY 1.4G｜CLD 2.5G\n" +
-        "终端环境\u3000TRM \u200797M｜WSL 7M\n" +
-        "最满磁盘\u3000F盘 84%｜剩余 298G",
+        "[DSK] CPU 12% | RAM 24% (31G)\n" +
+        "Agent AGY 1.4G | CLD 2.5G\n" +
+        "Shell TRM \u200797M | WSL 7M\n" +
+        "Disk  F: 84% | Free 298G",
       menu: [
-        { text: "KILL SWITCH — 一级急停开关 (按 1-4 直达)", head: true },
+        { text: "KILL SWITCH (Press 1-4)", head: true },
         { sep: true },
-        { text: "[1] 急停 Claude 全家族", right: "2.50 GB (27 进程)" },
-        { text: "[2] 急停 Antigravity 子工具", right: "0.95 GB (17 进程，保主窗口)" },
-        { text: "[3] 急停 独立终端 全家族", right: "97 MB (17 进程)" },
-        { text: "[4] 关闭 WSL 子系统", right: "7 MB (1 进程)" },
+        { text: "[1] Kill Claude Family", right: "2.50 GB (27 procs)" },
+        { text: "[2] Kill Antigravity Tools", right: "0.95 GB (17 procs, keeps window)" },
+        { text: "[3] Kill Standalone Terminals", right: "97 MB (17 procs)" },
+        { text: "[4] Shutdown WSL", right: "7 MB (1 procs)" },
         { sep: true },
-        { text: "[9] 全部急停 (含确认框)", right: "" }
+        { text: "[9] Kill All (Confirm)", right: "" }
       ]
     }
   };

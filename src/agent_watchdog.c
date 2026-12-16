@@ -1395,42 +1395,38 @@ static void format_tooltip_buf(const AlertEval* ev, wchar_t dst[128]) {
 
     WBuf wb;
     wb_init(&wb, dst, 128);
-    const wchar_t* tag = (ev->level == ALERT_RED_SYSTEM) ? L"[红警]"
-        : (ev->level == ALERT_ORANGE_DISK ? L"[橙警]" : L"全机负载");
+    const wchar_t* tag = (ev->level == ALERT_RED_SYSTEM) ? L"[RED] "
+        : (ev->level == ALERT_ORANGE_DISK ? L"[DSK] " : L"Sys   ");
 
     uint64_t cpu_round = (g_cpu_tenths + 5) / 10;
     uint64_t ram_used_g = (g_ram_used_bytes + (1ULL << 29)) >> 30;
 
     wb_wstr(&wb, tag);
-    wb_ch(&wb, L'\x3000');
     wb_wstr(&wb, L"CPU ");
     wb_u64_pad(&wb, cpu_round, 2, L'\x2007');
-    wb_wstr(&wb, L"%｜内存 ");
+    wb_wstr(&wb, L"% | RAM ");
     wb_u64(&wb, g_ram_load_pct);
     wb_wstr(&wb, L"% (");
     wb_u64(&wb, ram_used_g);
-    wb_wstr(&wb, L"G)\n智能工具");
-    wb_ch(&wb, L'\x3000');
+    wb_wstr(&wb, L"G)\nAgent ");
     wb_wstr(&wb, L"AGY ");
     wb_compact_mem(&wb, agy->private_bytes, agy->proc_count, 4);
-    wb_wstr(&wb, L"｜CLD ");
+    wb_wstr(&wb, L" | CLD ");
     wb_compact_mem(&wb, cld->private_bytes, cld->proc_count, 0);
-    wb_wstr(&wb, L"\n终端环境");
-    wb_ch(&wb, L'\x3000');
+    wb_wstr(&wb, L"\nShell ");
     wb_wstr(&wb, L"TRM ");
     wb_compact_mem(&wb, trm->private_bytes, trm->proc_count, 4);
-    wb_wstr(&wb, L"｜WSL ");
+    wb_wstr(&wb, L" | WSL ");
     wb_compact_mem(&wb, wsl->private_bytes, wsl->proc_count, 0);
-    wb_wstr(&wb, L"\n最满磁盘");
-    wb_ch(&wb, L'\x3000');
+    wb_wstr(&wb, L"\nDisk  ");
 
     if (ev->has_fullest) {
         uint64_t used_round = ((uint64_t)ev->fullest_disk.used_bp + 50) / 100;
         uint64_t free_g = (ev->fullest_disk.free_bytes + (1ULL << 29)) >> 30;
         wb_ch(&wb, (wchar_t)ev->fullest_disk.letter);
-        wb_wstr(&wb, L"盘 ");
+        wb_wstr(&wb, L": ");
         wb_u64_pad(&wb, used_round, 2, L'\x2007');
-        wb_wstr(&wb, L"%｜剩余 ");
+        wb_wstr(&wb, L"% | Free ");
         wb_u64(&wb, free_g);
         wb_ch(&wb, L'G');
     } else {
@@ -1653,52 +1649,52 @@ static void show_kill_switch_menu(POINT anchor) {
         return;
     }
 
-    AppendMenuW(hmenu, MF_STRING, 0, L"KILL SWITCH — 一级急停开关 (按 1-4 直达)");
+    AppendMenuW(hmenu, MF_STRING, 0, L"KILL SWITCH (Press 1-4)");
     AppendMenuW(hmenu, MF_SEPARATOR, 0, NULL);
 
     WBuf wb;
     if (any_over) {
         wb_init(&wb, g_wide_line, 512);
-        wb_wstr(&wb, L"[!] 一键斩杀超限失控家族　(释放 ");
+        wb_wstr(&wb, L"[!] Kill Over-Limit Families  (Free ");
         wb_human_mem_pad(&wb, over_total, 0);
         wb_ch(&wb, L')');
         AppendMenuW(hmenu, MF_STRING, CMD_KILL_OVER_LIMIT, g_wide_line);
     }
 
     wb_init(&wb, g_wide_line, 512);
-    wb_wstr(&wb, L"[&1] 急停 Claude 全家族　　");
+    wb_wstr(&wb, L"[&1] Kill Claude Family        ");
     wb_human_mem_pad(&wb, cld->private_bytes, 0);
     wb_wstr(&wb, L" (");
     wb_u64(&wb, cld->proc_count);
-    wb_wstr(&wb, L" 进程)");
+    wb_wstr(&wb, L" procs)");
     AppendMenuW(hmenu, MF_STRING, CMD_KILL_CLAUDE, g_wide_line);
 
     wb_init(&wb, g_wide_line, 512);
-    wb_wstr(&wb, L"[&2] 急停 Antigravity 子工具　");
+    wb_wstr(&wb, L"[&2] Kill Antigravity Tools    ");
     wb_human_mem_pad(&wb, agy->agy_child_bytes, 0);
     wb_wstr(&wb, L" (");
     wb_u64(&wb, agy->agy_child_len);
-    wb_wstr(&wb, L" 进程，保主窗口)");
+    wb_wstr(&wb, L" procs, keeps window)");
     AppendMenuW(hmenu, MF_STRING, CMD_KILL_AGY_CHILDREN, g_wide_line);
 
     wb_init(&wb, g_wide_line, 512);
-    wb_wstr(&wb, L"[&3] 急停 独立终端 全家族　　");
+    wb_wstr(&wb, L"[&3] Kill Standalone Terminals ");
     wb_human_mem_pad(&wb, trm->private_bytes, 0);
     wb_wstr(&wb, L" (");
     wb_u64(&wb, trm->proc_count);
-    wb_wstr(&wb, L" 进程)");
+    wb_wstr(&wb, L" procs)");
     AppendMenuW(hmenu, MF_STRING, CMD_KILL_TERM, g_wide_line);
 
     wb_init(&wb, g_wide_line, 512);
-    wb_wstr(&wb, L"[&4] 关闭 WSL 子系统　　　　");
+    wb_wstr(&wb, L"[&4] Shutdown WSL              ");
     wb_human_mem_pad(&wb, wsl->private_bytes, 0);
     wb_wstr(&wb, L" (");
     wb_u64(&wb, wsl->proc_count);
-    wb_wstr(&wb, L" 进程)");
+    wb_wstr(&wb, L" procs)");
     AppendMenuW(hmenu, MF_STRING, CMD_SHUTDOWN_WSL, g_wide_line);
 
     AppendMenuW(hmenu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(hmenu, MF_STRING, CMD_KILL_ALL_NUCLEAR, L"[&9] 全部急停 (含确认框)");
+    AppendMenuW(hmenu, MF_STRING, CMD_KILL_ALL_NUCLEAR, L"[&9] Kill All (Confirm)");
 
     SetForegroundWindow(g_hwnd);
     UINT chosen = (UINT)TrackPopupMenu(
@@ -1718,11 +1714,11 @@ static void append_family_line(HMENU hmenu, const wchar_t* name_pad, const Bucke
     wb_wstr(&wb, name_pad);
     wb_wstr(&wb, L" (");
     wb_u64_pad(&wb, b->proc_count, 2, L' ');
-    wb_wstr(&wb, L")　");
+    wb_wstr(&wb, L")  ");
     wb_human_mem_pad(&wb, b->private_bytes, 8);
-    wb_wstr(&wb, L" ｜ CPU ");
+    wb_wstr(&wb, L" | CPU ");
     wb_tenths_pad(&wb, b->cpu_tenths, 2, L' ');
-    wb_wstr(&wb, L"% ｜ 读写 ");
+    wb_wstr(&wb, L"% | IO ");
     wb_io_rate(&wb, b->io_rate_bps);
     AppendMenuW(hmenu, MF_STRING, 0, g_wide_line);
 }
@@ -1740,11 +1736,11 @@ static void show_details_menu(POINT anchor) {
 
     WBuf wb;
     wb_init(&wb, g_wide_line, 512);
-    if (ev.global_red) wb_wstr(&wb, L"[红警] ");
-    else if (ev.disk_orange) wb_wstr(&wb, L"[橙警] ");
-    wb_wstr(&wb, L"全机总负载　CPU ");
+    if (ev.global_red) wb_wstr(&wb, L"[RED] ");
+    else if (ev.disk_orange) wb_wstr(&wb, L"[DISK] ");
+    wb_wstr(&wb, L"System Load  CPU ");
     wb_tenths_pad(&wb, g_cpu_tenths, 2, L' ');
-    wb_wstr(&wb, L"% ｜ 内存 ");
+    wb_wstr(&wb, L"% | RAM ");
     wb_u64_pad(&wb, g_ram_load_pct, 2, L' ');
     wb_wstr(&wb, L"% (");
     wb_human_mem_pad(&wb, g_ram_used_bytes, 0);
@@ -1755,9 +1751,9 @@ static void show_details_menu(POINT anchor) {
     AppendMenuW(hmenu, MF_SEPARATOR, 0, NULL);
 
     append_family_line(hmenu, L"Antigravity", &g_buckets[BUCKET_AGY]);
-    append_family_line(hmenu, L"Claude　　", &g_buckets[BUCKET_CLAUDE]);
-    append_family_line(hmenu, L"独立终端　", &g_buckets[BUCKET_TERM]);
-    append_family_line(hmenu, L"WSL 子系统", &g_buckets[BUCKET_WSL]);
+    append_family_line(hmenu, L"Claude     ", &g_buckets[BUCKET_CLAUDE]);
+    append_family_line(hmenu, L"Terminals  ", &g_buckets[BUCKET_TERM]);
+    append_family_line(hmenu, L"WSL        ", &g_buckets[BUCKET_WSL]);
     AppendMenuW(hmenu, MF_SEPARATOR, 0, NULL);
 
     uint32_t orange_bp = g_cfg.disk_orange_free_pct * 100U;
@@ -1772,21 +1768,21 @@ static void show_details_menu(POINT anchor) {
         wb_ch(&wb, (wchar_t)d->letter);
         wb_wstr(&wb, L": ");
         if (d->label_len == 0) {
-            wb_wstr(&wb, d->letter == 'C' ? L"系统盘" : L"本地盘");
+            wb_wstr(&wb, d->letter == 'C' ? L"System" : L"Local Disk");
         } else {
             wb_wstr_n(&wb, d->label, d->label_len);
         }
-        wb_wstr(&wb, L"　已用 ");
+        wb_wstr(&wb, L"  Used ");
         wb_tenths_pad(&wb, used_tenths, 2, L' ');
-        wb_wstr(&wb, L"% ｜ 剩余 ");
+        wb_wstr(&wb, L"% | Free ");
         wb_u64(&wb, free_g);
         wb_wstr(&wb, L" / ");
         wb_u64(&wb, total_g);
         wb_wstr(&wb, L" GB");
         if (g_cfg.ignore_virtual_disks && d->is_virtual) {
-            wb_wstr(&wb, L" [虚拟盘-已忽略]");
+            wb_wstr(&wb, L" [Virtual - Ignored]");
         } else if (d->free_bp <= orange_bp) {
-            wb_wstr(&wb, L" [橙警!]");
+            wb_wstr(&wb, L" [Orange Alert!]");
         }
         AppendMenuW(hmenu, MF_STRING, 0, g_wide_line);
     }
@@ -1794,44 +1790,44 @@ static void show_details_menu(POINT anchor) {
     AppendMenuW(hmenu, MF_SEPARATOR, 0, NULL);
 
     HMENU hsub_pref = CreatePopupMenu();
-    AppendMenuW(hsub_pref, MF_STRING, 0, L"版本: Agent Watchdog v1.0.0");
+    AppendMenuW(hsub_pref, MF_STRING, 0, L"Version: Agent Watchdog v1.0.0");
     AppendMenuW(hsub_pref, MF_SEPARATOR, 0, NULL);
     AppendMenuW(hsub_pref, MF_STRING | (is_autorun_enabled() ? MF_CHECKED : 0),
-                CMD_TOGGLE_AUTORUN, L"开机自动启动 (Windows 登录自启)");
-    AppendMenuW(hsub_pref, MF_STRING, CMD_REFRESH, L"立即刷新读数");
-    AppendMenuW(hsub_pref, MF_STRING, CMD_EXPORT_TSV, L"导出当前快照到 Downloads (.tsv)");
+                CMD_TOGGLE_AUTORUN, L"Start with Windows (Current Path)");
+    AppendMenuW(hsub_pref, MF_STRING, CMD_REFRESH, L"Refresh Now");
+    AppendMenuW(hsub_pref, MF_STRING, CMD_EXPORT_TSV, L"Export Snapshot to Downloads (.tsv)");
     AppendMenuW(hsub_pref, MF_SEPARATOR, 0, NULL);
 
     HMENU hsub_red = CreatePopupMenu();
-    AppendMenuW(hsub_red, MF_STRING | (g_cfg.cpu_red_pct == 70 ? MF_CHECKED : 0), CMD_CPU_70, L"系统 CPU >= 70%");
-    AppendMenuW(hsub_red, MF_STRING | (g_cfg.cpu_red_pct == 85 ? MF_CHECKED : 0), CMD_CPU_85, L"系统 CPU >= 85% (默认)");
-    AppendMenuW(hsub_red, MF_STRING | (g_cfg.cpu_red_pct == 95 ? MF_CHECKED : 0), CMD_CPU_95, L"系统 CPU >= 95%");
-    AppendMenuW(hsub_red, MF_STRING | (g_cfg.cpu_red_pct == 10 ? MF_CHECKED : 0), CMD_CPU_10_TEST, L"系统 CPU >= 10% (测试红警)");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.cpu_red_pct == 70 ? MF_CHECKED : 0), CMD_CPU_70, L"System CPU >= 70%");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.cpu_red_pct == 85 ? MF_CHECKED : 0), CMD_CPU_85, L"System CPU >= 85% (Default)");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.cpu_red_pct == 95 ? MF_CHECKED : 0), CMD_CPU_95, L"System CPU >= 95%");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.cpu_red_pct == 10 ? MF_CHECKED : 0), CMD_CPU_10_TEST, L"System CPU >= 10% (Test Red Alert)");
     AppendMenuW(hsub_red, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(hsub_red, MF_STRING | (g_cfg.ram_red_pct == 75 ? MF_CHECKED : 0), CMD_RAM_75, L"系统总内存 >= 75%");
-    AppendMenuW(hsub_red, MF_STRING | (g_cfg.ram_red_pct == 85 ? MF_CHECKED : 0), CMD_RAM_85, L"系统总内存 >= 85% (默认)");
-    AppendMenuW(hsub_red, MF_STRING | (g_cfg.ram_red_pct == 92 ? MF_CHECKED : 0), CMD_RAM_92, L"系统总内存 >= 92%");
-    AppendMenuW(hsub_red, MF_STRING | (g_cfg.ram_red_pct == 20 ? MF_CHECKED : 0), CMD_RAM_20_TEST, L"系统总内存 >= 20% (测试红警)");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.ram_red_pct == 75 ? MF_CHECKED : 0), CMD_RAM_75, L"System RAM >= 75%");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.ram_red_pct == 85 ? MF_CHECKED : 0), CMD_RAM_85, L"System RAM >= 85% (Default)");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.ram_red_pct == 92 ? MF_CHECKED : 0), CMD_RAM_92, L"System RAM >= 92%");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.ram_red_pct == 20 ? MF_CHECKED : 0), CMD_RAM_20_TEST, L"System RAM >= 20% (Test Red Alert)");
     AppendMenuW(hsub_red, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(hsub_red, MF_STRING | (g_cfg.family_thresh_gb == 4 ? MF_CHECKED : 0), CMD_THRESH_4G, L"单家族内存红线: 4 GB");
-    AppendMenuW(hsub_red, MF_STRING | (g_cfg.family_thresh_gb == 8 ? MF_CHECKED : 0), CMD_THRESH_8G, L"单家族内存红线: 8 GB (默认)");
-    AppendMenuW(hsub_red, MF_STRING | (g_cfg.family_thresh_gb == 16 ? MF_CHECKED : 0), CMD_THRESH_16G, L"单家族内存红线: 16 GB");
-    AppendMenuW(hsub_pref, MF_POPUP, (UINT_PTR)hsub_red, L"全局红色警告阈值 (CPU / 内存)");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.family_thresh_gb == 4 ? MF_CHECKED : 0), CMD_THRESH_4G, L"Family Memory Limit: 4 GB");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.family_thresh_gb == 8 ? MF_CHECKED : 0), CMD_THRESH_8G, L"Family Memory Limit: 8 GB (Default)");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.family_thresh_gb == 16 ? MF_CHECKED : 0), CMD_THRESH_16G, L"Family Memory Limit: 16 GB");
+    AppendMenuW(hsub_pref, MF_POPUP, (UINT_PTR)hsub_red, L"Red Alert Thresholds (CPU / RAM)");
 
     HMENU hsub_orange = CreatePopupMenu();
-    AppendMenuW(hsub_orange, MF_STRING | (g_cfg.disk_orange_free_pct == 10 ? MF_CHECKED : 0), CMD_DISK_10, L"磁盘剩余 <= 10%");
-    AppendMenuW(hsub_orange, MF_STRING | (g_cfg.disk_orange_free_pct == 15 ? MF_CHECKED : 0), CMD_DISK_15, L"磁盘剩余 <= 15%");
-    AppendMenuW(hsub_orange, MF_STRING | (g_cfg.disk_orange_free_pct == 20 ? MF_CHECKED : 0), CMD_DISK_20, L"磁盘剩余 <= 20% (默认)");
-    AppendMenuW(hsub_orange, MF_STRING | (g_cfg.disk_orange_free_pct == 30 ? MF_CHECKED : 0), CMD_DISK_30, L"磁盘剩余 <= 30%");
-    AppendMenuW(hsub_orange, MF_STRING | (g_cfg.disk_orange_free_pct == 50 ? MF_CHECKED : 0), CMD_DISK_50_TEST, L"磁盘剩余 <= 50% (测试橙警)");
+    AppendMenuW(hsub_orange, MF_STRING | (g_cfg.disk_orange_free_pct == 10 ? MF_CHECKED : 0), CMD_DISK_10, L"Disk Free <= 10%");
+    AppendMenuW(hsub_orange, MF_STRING | (g_cfg.disk_orange_free_pct == 15 ? MF_CHECKED : 0), CMD_DISK_15, L"Disk Free <= 15%");
+    AppendMenuW(hsub_orange, MF_STRING | (g_cfg.disk_orange_free_pct == 20 ? MF_CHECKED : 0), CMD_DISK_20, L"Disk Free <= 20% (Default)");
+    AppendMenuW(hsub_orange, MF_STRING | (g_cfg.disk_orange_free_pct == 30 ? MF_CHECKED : 0), CMD_DISK_30, L"Disk Free <= 30%");
+    AppendMenuW(hsub_orange, MF_STRING | (g_cfg.disk_orange_free_pct == 50 ? MF_CHECKED : 0), CMD_DISK_50_TEST, L"Disk Free <= 50% (Test Orange Alert)");
     AppendMenuW(hsub_orange, MF_SEPARATOR, 0, NULL);
     AppendMenuW(hsub_orange, MF_STRING | (g_cfg.ignore_virtual_disks ? MF_CHECKED : 0),
-                CMD_TOGGLE_VIRTUAL_DISK, L"忽略虚拟云盘 (如 Google Drive)");
-    AppendMenuW(hsub_pref, MF_POPUP, (UINT_PTR)hsub_orange, L"磁盘橙色警告阈值 (剩余空间)");
+                CMD_TOGGLE_VIRTUAL_DISK, L"Ignore Virtual Drives (e.g. Google Drive)");
+    AppendMenuW(hsub_pref, MF_POPUP, (UINT_PTR)hsub_orange, L"Orange Alert Thresholds (Free Disk)");
 
-    AppendMenuW(hmenu, MF_STRING, CMD_OPEN_KILL_SWITCH, L"打开 Kill Switch (左键图标 / Ctrl+Alt+End)");
-    AppendMenuW(hmenu, MF_POPUP, (UINT_PTR)hsub_pref, L"Preferences (偏好设置)");
-    AppendMenuW(hmenu, MF_STRING, CMD_EXIT, L"退出看门狗");
+    AppendMenuW(hmenu, MF_STRING, CMD_OPEN_KILL_SWITCH, L"Open Kill Switch (Left-Click / Ctrl+Alt+End)");
+    AppendMenuW(hmenu, MF_POPUP, (UINT_PTR)hsub_pref, L"Preferences");
+    AppendMenuW(hmenu, MF_STRING, CMD_EXIT, L"Exit Watchdog");
 
     SetForegroundWindow(g_hwnd);
     UINT chosen = (UINT)TrackPopupMenu(
@@ -1882,11 +1878,11 @@ static void execute_menu_cmd(UINT cmd) {
             if (export_tsv_to_downloads(g_wide_path, 512)) {
                 WBuf wb;
                 wb_init(&wb, g_wide_line, 512);
-                wb_wstr(&wb, L"已导出快照到:\n");
+                wb_wstr(&wb, L"Exported snapshot to:\n");
                 wb_wstr(&wb, g_wide_path);
                 MessageBoxW(g_hwnd, g_wide_line, L"Agent Watchdog v1.0", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
             } else {
-                MessageBoxW(g_hwnd, L"无法写入快照文件到 Downloads 目录", L"Agent Watchdog v1.0", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+                MessageBoxW(g_hwnd, L"Failed to write snapshot to Downloads.", L"Agent Watchdog v1.0", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
             }
             break;
         }
@@ -1955,8 +1951,8 @@ static void execute_menu_cmd(UINT cmd) {
         case CMD_KILL_ALL_NUCLEAR:
             if (MessageBoxW(
                     g_hwnd,
-                    L"确定立即清理 Claude、独立终端、WSL 以及 Antigravity 派生子进程吗？\n(Antigravity 主窗口本身会保留)",
-                    L"KILL SWITCH 全部急停",
+                    L"Terminate Claude, standalone terminals, WSL, and Antigravity child processes now?\n(The Antigravity main window will stay open.)",
+                    L"KILL SWITCH - Kill All",
                     MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND) == IDYES) {
                 terminate_pids(g_buckets[BUCKET_CLAUDE].pids, g_buckets[BUCKET_CLAUDE].pid_len);
                 terminate_pids(g_buckets[BUCKET_TERM].pids, g_buckets[BUCKET_TERM].pid_len);
@@ -2125,7 +2121,7 @@ void __stdcall WinMainCRTStartup(void) {
     if (h_mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         MessageBoxW(
             NULL,
-            L"Agent Watchdog v1.0 已在后台运行。\n左键图标 (或 Ctrl+Alt+End) 打开 Kill Switch；右键看明细。",
+            L"Agent Watchdog v1.0 is already running.\nLeft-click the tray icon (or press Ctrl+Alt+End) for Kill Switch; right-click for details.",
             L"Agent Watchdog v1.0",
             MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND
         );
