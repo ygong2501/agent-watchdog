@@ -18,14 +18,14 @@ if errorlevel 1 exit /b 1
 
 where pwsh >nul 2>&1
 if errorlevel 1 goto :pack_ps5
-pwsh -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; $z='dist\AgentWatchdog_v1.1.1.zip'; if(Test-Path $z){Remove-Item $z -Force}; $zip=[System.IO.Compression.ZipFile]::Open($z,[System.IO.Compression.ZipArchiveMode]::Create); [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,'dist\AgentWatchdog.exe','AgentWatchdog.exe',[System.IO.Compression.CompressionLevel]::SmallestSize)|Out-Null; $zip.Dispose()"
+pwsh -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; $z='dist\AgentWatchdog_v1.2.0.zip'; if(Test-Path $z){Remove-Item $z -Force}; $zip=[System.IO.Compression.ZipFile]::Open($z,[System.IO.Compression.ZipArchiveMode]::Create); [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,'dist\AgentWatchdog.exe','AgentWatchdog.exe',[System.IO.Compression.CompressionLevel]::SmallestSize)|Out-Null; $zip.Dispose()"
 goto :pack_done
 :pack_ps5
-powershell -NoProfile -Command "Compress-Archive -Path 'dist\AgentWatchdog.exe' -DestinationPath 'dist\AgentWatchdog_v1.1.1.zip' -CompressionLevel Optimal -Force"
+powershell -NoProfile -Command "Compress-Archive -Path 'dist\AgentWatchdog.exe' -DestinationPath 'dist\AgentWatchdog_v1.2.0.zip' -CompressionLevel Optimal -Force"
 :pack_done
 if errorlevel 1 exit /b 1
 
-for %%F in (dist\AgentWatchdog.exe dist\AgentWatchdog_v1.1.1.zip) do echo Built %%F : %%~zF bytes
+for %%F in (dist\AgentWatchdog.exe dist\AgentWatchdog_v1.2.0.zip) do echo Built %%F : %%~zF bytes
 exit /b 0
 
 :init_vs

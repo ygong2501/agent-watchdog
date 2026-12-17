@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://ygong2501.github.io/agent-watchdog/">Development Story</a> ·
-  <a href="https://github.com/ygong2501/agent-watchdog/releases/latest">Download v1.1.1</a>
+  <a href="https://github.com/ygong2501/agent-watchdog/releases/latest">Download v1.2.0</a>
 </p>
 
 ---
@@ -19,16 +19,16 @@
 
 | Item | Result |
 | --- | --- |
-| Single executable | `47,616` bytes (`46.5 KB`) |
-| Zip archive | `25,523` bytes (`24.9 KB`) |
+| Single executable | `49,664` bytes (`48.5 KB`) |
+| Zip archive | `26,572` bytes (`25.9 KB`) |
 | Imported libraries | `KERNEL32.dll`, `USER32.dll`, `GDI32.dll`, `SHELL32.dll`, `ADVAPI32.dll` |
-| Live memory | `~3.52 MB` private commit, `~2.90 MB` active private working set |
+| Live memory | `~3.55 MB` private commit, `~2.95 MB` active private working set |
 
 ## What It Does
 
 - **Exclusive process grouping**: Calls `NtQuerySystemInformation` from `ntdll.dll` once per refresh and walks parent process IDs with creation-time checks. Every process is placed into at most one group (`Antigravity`, `Claude`, standalone `Terminals`, or `WSL`) so memory is never counted twice.
 - **Visible outer tray icon**: Sets `IsPromoted = 1` on the exact executable entry in `HKCU\Control Panel\NotifyIconSettings` (including KnownFolder prefix paths) so running from any folder keeps the icon on the main taskbar instead of hiding inside the overflow menu.
-- **Live numbers and alerts**: Draws Antigravity and Claude memory in gigabytes directly on the tray badge. The badge turns red when system processor usage, total memory, or any single group crosses its limit, and turns orange when any non-virtual physical disk drops to `20%` free space or below.
+- **Live numbers and surge alerts**: Draws Antigravity and Claude memory in gigabytes directly on the tray badge. Instead of a fixed per-family size cap, the badge turns red when system processor usage, total system memory, or any group's memory **growth rate** spikes sharply above its rolling baseline (sustaining over 2 ticks or an extreme 1-tick burst, configurable under `Preferences` -> `Red Alert Thresholds`). It turns orange when any non-virtual physical disk drops to `20%` free space or below.
 - **First-class kill switch**: Left-click the tray icon or press `Ctrl + Alt + End` to open the kill switch menu, then press `1` through `4` to stop a group or shut down Windows Subsystem for Linux. Stopping Antigravity child tools keeps the main editor window open.
 - **Built not to crash**: Runs at high process priority using static arrays and 64-bit integer math with zero dynamic heap allocations during each 2-second refresh. Disk polling runs on a separate low-priority thread with a `64 KB` stack behind a non-blocking `SRWLOCK` so sleeping external USB drives never freeze the menu.
 - **Active USB disk keep-awake**: Detects USB-attached drives via `IOCTL_STORAGE_QUERY_PROPERTY` (`BusTypeUsb`) and sends a 60-second wake pulse (`IOCTL_STORAGE_CHECK_VERIFY2` plus a hidden write-through auto-deleted probe with `FlushFileBuffers`) on the isolated disk thread so external drives stay awake with zero leftover files. Stored under `HKCU\Software\AgentWatchdog\KeepUsbAwake`, with a manual `Wake USB Disks Now` action in `Preferences`.
@@ -42,7 +42,7 @@ Install the Windows SDK and the Visual Studio x64 C toolchain, then run:
 build.bat
 ```
 
-Outputs are written to `dist\AgentWatchdog.exe` and `dist\AgentWatchdog_v1.1.1.zip`. You can verify imports and take a single snapshot with:
+Outputs are written to `dist\AgentWatchdog.exe` and `dist\AgentWatchdog_v1.2.0.zip`. You can verify imports and take a single snapshot with:
 
 ```bat
 dist\AgentWatchdog.exe --snapshot --out snapshot.tsv

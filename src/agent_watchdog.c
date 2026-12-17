@@ -147,9 +147,10 @@ typedef char assert_sdd_bustype[offsetof(MY_STORAGE_DEVICE_DESCRIPTOR_HDR, BusTy
 #define CMD_OPEN_KILL_SWITCH 1004
 #define CMD_TOGGLE_AUTORUN 1005
 
-#define CMD_THRESH_4G 1010
-#define CMD_THRESH_8G 1011
-#define CMD_THRESH_16G 1012
+#define CMD_SURGE_SENSITIVE 1010
+#define CMD_SURGE_NORMAL    1011
+#define CMD_SURGE_RELAXED   1012
+#define CMD_SURGE_TEST      1013
 
 #define CMD_CPU_70 1030
 #define CMD_CPU_85 1031
@@ -170,7 +171,7 @@ typedef char assert_sdd_bustype[offsetof(MY_STORAGE_DEVICE_DESCRIPTOR_HDR, BusTy
 #define CMD_TOGGLE_USB_WAKE 1056
 #define CMD_WAKE_USB_NOW 1057
 
-#define CMD_KILL_OVER_LIMIT 2000
+#define CMD_KILL_SURGING 2000
 #define CMD_KILL_CLAUDE 2001
 #define CMD_KILL_AGY_CHILDREN 2002
 #define CMD_KILL_TERM 2003
@@ -261,8 +262,26 @@ typedef struct {
     DiskSlot slots[26];
 } DiskSnapshot;
 
+#define SURGE_RING_LEN 6
+
 typedef struct {
-    uint64_t family_thresh_gb;
+    uint8_t initialized;
+    uint8_t head;
+    uint8_t samples_seen;
+    uint8_t streak;
+    uint8_t hold_ticks;
+    uint8_t is_surging;
+    uint64_t ring_bytes[SURGE_RING_LEN];
+    uint64_t ring_ms[SURGE_RING_LEN];
+    uint64_t ema_rate_bps;
+    uint64_t last_rate_bps;
+    uint64_t surge_rate_bps;
+    uint64_t surge_base_bytes;
+    uint64_t surge_peak_bytes;
+} FamilySurgeState;
+
+typedef struct {
+    uint32_t surge_sensitivity; // 0=Sensitive, 1=Normal, 2=Relaxed, 3=Test
     uint32_t cpu_red_pct;
     uint32_t ram_red_pct;
     uint32_t disk_orange_free_pct;
@@ -272,6 +291,7 @@ typedef struct {
 
 typedef struct {
     uint8_t global_red;
+    uint8_t surge_red;
     uint8_t disk_orange;
     GlobalAlertLevel level;
     uint8_t has_fullest;
@@ -312,6 +332,10 @@ static uint64_t g_ram_total_bytes = 0;
 static uint64_t g_ram_used_bytes = 0;
 static DiskSnapshot g_last_disks;
 static BucketStats g_buckets[4];
+static FamilySurgeState g_surge[4];
+static uint64_t g_surge_last_ms = 0;
+
+static void update_surge_detector(uint64_t now_ms);
 
 static HWND g_hwnd = NULL;
 static HINSTANCE g_hinst = NULL;
@@ -1189,6 +1213,132 @@ static void sampler_tick(void) {
     HistSlot* tmp = g_hist_curr;
     g_hist_curr = g_hist_next;
     g_hist_next = tmp;
+    update_surge_detector(now_ms);
+}
+
+static void get_surge_params(uint32_t sens, uint64_t* out_floor_bps, uint64_t* out_min_bytes) {
+    switch (sens) {
+        case 0: // Sensitive
+            *out_floor_bps = 100ULL << 20;
+            *out_min_bytes = 400ULL << 20;
+            break;
+        case 2: // Relaxed
+            *out_floor_bps = 400ULL << 20;
+            *out_min_bytes = 1500ULL << 20;
+            break;
+        case 3: // Test
+            *out_floor_bps = 20ULL << 20;
+            *out_min_bytes = 80ULL << 20;
+            break;
+        default: // 1: Normal
+            *out_floor_bps = 200ULL << 20;
+            *out_min_bytes = 800ULL << 20;
+            break;
+    }
+}
+
+static void clear_family_surge(int idx) {
+    if (idx < 0 || idx >= 4) return;
+    FamilySurgeState* s = &g_surge[idx];
+    s->is_surging = 0;
+    s->hold_ticks = 0;
+    s->streak = 0;
+    s->surge_rate_bps = 0;
+    s->surge_base_bytes = 0;
+    s->surge_peak_bytes = 0;
+}
+
+static void update_surge_detector(uint64_t now_ms) {
+    if (g_surge_last_ms != 0 && now_ms >= g_surge_last_ms && (now_ms - g_surge_last_ms) < 1500ULL) {
+        for (int i = 0; i < 4; i++) {
+            if (g_surge[i].is_surging && g_buckets[i].proc_count == 0) {
+                clear_family_surge(i);
+            }
+        }
+        return;
+    }
+
+    uint64_t dt_ms = (g_surge_last_ms != 0 && now_ms > g_surge_last_ms) ? (now_ms - g_surge_last_ms) : 2000ULL;
+    g_surge_last_ms = now_ms;
+
+    uint64_t floor_bps = 0;
+    uint64_t min_surge_bytes = 0;
+    get_surge_params(g_cfg.surge_sensitivity, &floor_bps, &min_surge_bytes);
+
+    for (int i = 0; i < 4; i++) {
+        FamilySurgeState* s = &g_surge[i];
+        uint64_t cur = g_buckets[i].private_bytes;
+
+        if (!s->initialized) {
+            for (int k = 0; k < SURGE_RING_LEN; k++) {
+                s->ring_bytes[k] = cur;
+                s->ring_ms[k] = now_ms;
+            }
+            s->head = 0;
+            s->samples_seen = 1;
+            s->initialized = 1;
+            continue;
+        }
+
+        uint64_t prev = s->ring_bytes[s->head];
+        uint64_t delta_bytes = (cur > prev) ? (cur - prev) : 0ULL;
+        uint64_t rate_bps = (delta_bytes * 1000ULL) / dt_ms;
+        s->last_rate_bps = rate_bps;
+
+        uint8_t oldest = (uint8_t)((s->head + 1) % SURGE_RING_LEN);
+        uint64_t win_base = s->ring_bytes[oldest];
+        uint64_t win_delta = (cur > win_base) ? (cur - win_base) : 0ULL;
+        s->ring_bytes[oldest] = cur;
+        s->ring_ms[oldest] = now_ms;
+        s->head = oldest;
+        if (s->samples_seen < SURGE_RING_LEN) {
+            s->samples_seen++;
+        }
+
+        uint64_t dyn = s->ema_rate_bps * 4ULL;
+        uint64_t trigger_bps = (dyn > floor_bps) ? dyn : floor_bps;
+        int fast_tick = (rate_bps >= trigger_bps);
+
+        if (fast_tick) {
+            if (s->streak < 255) s->streak++;
+        } else {
+            s->streak = 0;
+        }
+
+        if (!fast_tick && !s->is_surging) {
+            s->ema_rate_bps = (s->ema_rate_bps * 15ULL + rate_bps) >> 4;
+        }
+
+        if (s->samples_seen >= 2) {
+            int sustained_surge = (s->streak >= 2 && win_delta >= min_surge_bytes);
+            int extreme_burst = (rate_bps >= trigger_bps * 3ULL && delta_bytes >= min_surge_bytes);
+
+            if (sustained_surge || extreme_burst) {
+                if (!s->is_surging) {
+                    s->surge_base_bytes = win_base;
+                    s->surge_peak_bytes = cur;
+                    s->surge_rate_bps = rate_bps;
+                } else {
+                    if (cur > s->surge_peak_bytes) s->surge_peak_bytes = cur;
+                    if (rate_bps > s->surge_rate_bps) s->surge_rate_bps = rate_bps;
+                }
+                s->is_surging = 1;
+                s->hold_ticks = 5;
+            } else if (s->is_surging) {
+                uint64_t rise = (s->surge_peak_bytes > s->surge_base_bytes)
+                    ? (s->surge_peak_bytes - s->surge_base_bytes)
+                    : 0ULL;
+                if (g_buckets[i].proc_count == 0 || (rise > 0 && cur + (rise / 4ULL) <= s->surge_peak_bytes)) {
+                    clear_family_surge(i);
+                } else if (s->hold_ticks > 0) {
+                    s->hold_ticks--;
+                    if (s->hold_ticks == 0) {
+                        clear_family_surge(i);
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ============================================================================
@@ -1212,7 +1362,7 @@ static void reg_write_dword(HKEY hkey, const wchar_t* name, uint32_t val) {
 }
 
 static void cfg_set_defaults(AlertConfig* cfg) {
-    cfg->family_thresh_gb = 8;
+    cfg->surge_sensitivity = 1;
     cfg->cpu_red_pct = 85;
     cfg->ram_red_pct = 85;
     cfg->disk_orange_free_pct = 20;
@@ -1227,7 +1377,7 @@ static void cfg_load_from_registry(AlertConfig* cfg) {
         return;
     }
     uint32_t v = 0;
-    if (reg_read_dword(hkey, L"FamilyThreshGB", &v) && v >= 1 && v <= 128) cfg->family_thresh_gb = v;
+    if (reg_read_dword(hkey, L"SurgeSensitivity", &v) && v <= 3) cfg->surge_sensitivity = v;
     if (reg_read_dword(hkey, L"CpuRedPct", &v) && v >= 5 && v <= 100) cfg->cpu_red_pct = v;
     if (reg_read_dword(hkey, L"RamRedPct", &v) && v >= 5 && v <= 100) cfg->ram_red_pct = v;
     if (reg_read_dword(hkey, L"DiskOrangeFreePct", &v) && v >= 1 && v <= 95) cfg->disk_orange_free_pct = v;
@@ -1242,7 +1392,7 @@ static void cfg_save_to_registry(const AlertConfig* cfg) {
                         REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, NULL, &hkey, NULL) != ERROR_SUCCESS) {
         return;
     }
-    reg_write_dword(hkey, L"FamilyThreshGB", (uint32_t)cfg->family_thresh_gb);
+    reg_write_dword(hkey, L"SurgeSensitivity", cfg->surge_sensitivity);
     reg_write_dword(hkey, L"CpuRedPct", cfg->cpu_red_pct);
     reg_write_dword(hkey, L"RamRedPct", cfg->ram_red_pct);
     reg_write_dword(hkey, L"DiskOrangeFreePct", cfg->disk_orange_free_pct);
@@ -1522,19 +1672,19 @@ static AlertEval evaluate_alerts(void) {
     AlertEval ev;
     memset(&ev, 0, sizeof(ev));
 
-    uint64_t thresh_bytes = g_cfg.family_thresh_gb << 30;
-    int any_fam_red = 0;
+    int any_fam_surge = 0;
     for (int i = 0; i < 4; i++) {
-        if (g_buckets[i].private_bytes >= thresh_bytes) {
-            any_fam_red = 1;
+        if (g_surge[i].is_surging) {
+            any_fam_surge = 1;
             break;
         }
     }
 
+    ev.surge_red = (uint8_t)any_fam_surge;
     ev.global_red = (uint8_t)(
         g_cpu_tenths >= (uint64_t)g_cfg.cpu_red_pct * 10ULL
         || g_ram_load_pct >= g_cfg.ram_red_pct
-        || any_fam_red
+        || any_fam_surge
     );
 
     uint32_t orange_bp = g_cfg.disk_orange_free_pct * 100U;
@@ -1774,7 +1924,7 @@ static size_t render_snapshot_utf8(char* out_buf, size_t cap) {
         ab_ch(&ab, '\n');
     }
 
-    ab_str(&ab, "# SUMMARY\tbucket\tprocs\tprivate_bytes\tworking_set_bytes\tio_bytes\tio_rate_bps\n");
+    ab_str(&ab, "# SUMMARY\tbucket\tprocs\tprivate_bytes\tworking_set_bytes\tio_bytes\tio_rate_bps\tmem_rate_bps\tsurging\n");
     for (int i = 0; i < 4; i++) {
         const BucketStats* b = &g_buckets[i];
         ab_str(&ab, "SUMMARY\t");
@@ -1789,7 +1939,11 @@ static size_t render_snapshot_utf8(char* out_buf, size_t cap) {
         ab_u64(&ab, b->io_bytes);
         ab_ch(&ab, '\t');
         ab_u64(&ab, b->io_rate_bps);
-        ab_str(&ab, ".0\n");
+        ab_str(&ab, ".0\t");
+        ab_u64(&ab, g_surge[i].last_rate_bps);
+        ab_ch(&ab, '\t');
+        ab_str(&ab, g_surge[i].is_surging ? "true" : "false");
+        ab_ch(&ab, '\n');
     }
     return ab.len;
 }
@@ -1819,18 +1973,33 @@ static int export_tsv_to_downloads(wchar_t* out_path, size_t path_cap) {
 
 static void execute_menu_cmd(UINT cmd);
 
+static void wb_surge_tag(WBuf* wb, int idx) {
+    if (idx < 0 || idx >= 4 || !g_surge[idx].is_surging) return;
+    uint64_t bps = g_surge[idx].surge_rate_bps;
+    wb_wstr(wb, L" [SURGE +");
+    if (bps >= (1ULL << 30)) {
+        uint64_t tenths = (bps * 10ULL + (1ULL << 29)) >> 30;
+        wb_tenths_pad(wb, tenths, 1, L'0');
+        wb_wstr(wb, L"G/s]");
+    } else {
+        uint64_t mb = (bps + 524288ULL) >> 20;
+        if (mb < 1) mb = 1;
+        wb_u64(wb, mb);
+        wb_wstr(wb, L"M/s]");
+    }
+}
+
 static void show_kill_switch_menu(POINT anchor) {
     if (g_in_menu) return;
     g_in_menu = 1;
     refresh_and_update();
 
-    uint64_t thresh_bytes = g_cfg.family_thresh_gb << 30;
-    int any_over = 0;
-    uint64_t over_total = 0;
+    int any_surging = 0;
+    uint64_t surge_total = 0;
     for (int i = 0; i < 4; i++) {
-        if (g_buckets[i].private_bytes >= thresh_bytes) {
-            any_over = 1;
-            over_total += g_buckets[i].private_bytes;
+        if (g_surge[i].is_surging) {
+            any_surging = 1;
+            surge_total += g_buckets[i].private_bytes;
         }
     }
 
@@ -1849,12 +2018,12 @@ static void show_kill_switch_menu(POINT anchor) {
     AppendMenuW(hmenu, MF_SEPARATOR, 0, NULL);
 
     WBuf wb;
-    if (any_over) {
+    if (any_surging) {
         wb_init(&wb, g_wide_line, 512);
-        wb_wstr(&wb, L"[!] Kill Over-Limit Families  (Free ");
-        wb_human_mem_pad(&wb, over_total, 0);
+        wb_wstr(&wb, L"[!] Kill Surging Families  (Free ");
+        wb_human_mem_pad(&wb, surge_total, 0);
         wb_ch(&wb, L')');
-        AppendMenuW(hmenu, MF_STRING, CMD_KILL_OVER_LIMIT, g_wide_line);
+        AppendMenuW(hmenu, MF_STRING, CMD_KILL_SURGING, g_wide_line);
     }
 
     wb_init(&wb, g_wide_line, 512);
@@ -1863,6 +2032,7 @@ static void show_kill_switch_menu(POINT anchor) {
     wb_wstr(&wb, L" (");
     wb_u64(&wb, cld->proc_count);
     wb_wstr(&wb, L" procs)");
+    wb_surge_tag(&wb, BUCKET_CLAUDE);
     AppendMenuW(hmenu, MF_STRING, CMD_KILL_CLAUDE, g_wide_line);
 
     wb_init(&wb, g_wide_line, 512);
@@ -1871,6 +2041,7 @@ static void show_kill_switch_menu(POINT anchor) {
     wb_wstr(&wb, L" (");
     wb_u64(&wb, agy->agy_child_len);
     wb_wstr(&wb, L" procs, keeps window)");
+    wb_surge_tag(&wb, BUCKET_AGY);
     AppendMenuW(hmenu, MF_STRING, CMD_KILL_AGY_CHILDREN, g_wide_line);
 
     wb_init(&wb, g_wide_line, 512);
@@ -1879,6 +2050,7 @@ static void show_kill_switch_menu(POINT anchor) {
     wb_wstr(&wb, L" (");
     wb_u64(&wb, trm->proc_count);
     wb_wstr(&wb, L" procs)");
+    wb_surge_tag(&wb, BUCKET_TERM);
     AppendMenuW(hmenu, MF_STRING, CMD_KILL_TERM, g_wide_line);
 
     wb_init(&wb, g_wide_line, 512);
@@ -1887,6 +2059,7 @@ static void show_kill_switch_menu(POINT anchor) {
     wb_wstr(&wb, L" (");
     wb_u64(&wb, wsl->proc_count);
     wb_wstr(&wb, L" procs)");
+    wb_surge_tag(&wb, BUCKET_WSL);
     AppendMenuW(hmenu, MF_STRING, CMD_SHUTDOWN_WSL, g_wide_line);
 
     AppendMenuW(hmenu, MF_SEPARATOR, 0, NULL);
@@ -1904,7 +2077,8 @@ static void show_kill_switch_menu(POINT anchor) {
     if (chosen != 0) execute_menu_cmd(chosen);
 }
 
-static void append_family_line(HMENU hmenu, const wchar_t* name_pad, const BucketStats* b) {
+static void append_family_line(HMENU hmenu, const wchar_t* name_pad, int idx) {
+    const BucketStats* b = &g_buckets[idx];
     WBuf wb;
     wb_init(&wb, g_wide_line, 512);
     wb_wstr(&wb, name_pad);
@@ -1916,6 +2090,7 @@ static void append_family_line(HMENU hmenu, const wchar_t* name_pad, const Bucke
     wb_tenths_pad(&wb, b->cpu_tenths, 2, L' ');
     wb_wstr(&wb, L"% | IO ");
     wb_io_rate(&wb, b->io_rate_bps);
+    wb_surge_tag(&wb, idx);
     AppendMenuW(hmenu, MF_STRING, 0, g_wide_line);
 }
 
@@ -1932,7 +2107,8 @@ static void show_details_menu(POINT anchor) {
 
     WBuf wb;
     wb_init(&wb, g_wide_line, 512);
-    if (ev.global_red) wb_wstr(&wb, L"[RED] ");
+    if (ev.surge_red) wb_wstr(&wb, L"[RED: SURGE] ");
+    else if (ev.global_red) wb_wstr(&wb, L"[RED] ");
     else if (ev.disk_orange) wb_wstr(&wb, L"[DISK] ");
     wb_wstr(&wb, L"System Load  CPU ");
     wb_tenths_pad(&wb, g_cpu_tenths, 2, L' ');
@@ -1946,10 +2122,10 @@ static void show_details_menu(POINT anchor) {
     AppendMenuW(hmenu, MF_STRING, 0, g_wide_line);
     AppendMenuW(hmenu, MF_SEPARATOR, 0, NULL);
 
-    append_family_line(hmenu, L"Antigravity", &g_buckets[BUCKET_AGY]);
-    append_family_line(hmenu, L"Claude     ", &g_buckets[BUCKET_CLAUDE]);
-    append_family_line(hmenu, L"Terminals  ", &g_buckets[BUCKET_TERM]);
-    append_family_line(hmenu, L"WSL        ", &g_buckets[BUCKET_WSL]);
+    append_family_line(hmenu, L"Antigravity", BUCKET_AGY);
+    append_family_line(hmenu, L"Claude     ", BUCKET_CLAUDE);
+    append_family_line(hmenu, L"Terminals  ", BUCKET_TERM);
+    append_family_line(hmenu, L"WSL        ", BUCKET_WSL);
     AppendMenuW(hmenu, MF_SEPARATOR, 0, NULL);
 
     uint32_t orange_bp = g_cfg.disk_orange_free_pct * 100U;
@@ -1992,7 +2168,7 @@ static void show_details_menu(POINT anchor) {
     AppendMenuW(hmenu, MF_SEPARATOR, 0, NULL);
 
     HMENU hsub_pref = CreatePopupMenu();
-    AppendMenuW(hsub_pref, MF_STRING, 0, L"Version: Agent Watchdog v1.1.1");
+    AppendMenuW(hsub_pref, MF_STRING, 0, L"Version: Agent Watchdog v1.2.0");
     AppendMenuW(hsub_pref, MF_SEPARATOR, 0, NULL);
     AppendMenuW(hsub_pref, MF_STRING | (is_autorun_enabled() ? MF_CHECKED : 0),
                 CMD_TOGGLE_AUTORUN, L"Start with Windows (Current Path)");
@@ -2014,10 +2190,15 @@ static void show_details_menu(POINT anchor) {
     AppendMenuW(hsub_red, MF_STRING | (g_cfg.ram_red_pct == 92 ? MF_CHECKED : 0), CMD_RAM_92, L"System RAM >= 92%");
     AppendMenuW(hsub_red, MF_STRING | (g_cfg.ram_red_pct == 20 ? MF_CHECKED : 0), CMD_RAM_20_TEST, L"System RAM >= 20% (Test Red Alert)");
     AppendMenuW(hsub_red, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(hsub_red, MF_STRING | (g_cfg.family_thresh_gb == 4 ? MF_CHECKED : 0), CMD_THRESH_4G, L"Family Memory Limit: 4 GB");
-    AppendMenuW(hsub_red, MF_STRING | (g_cfg.family_thresh_gb == 8 ? MF_CHECKED : 0), CMD_THRESH_8G, L"Family Memory Limit: 8 GB (Default)");
-    AppendMenuW(hsub_red, MF_STRING | (g_cfg.family_thresh_gb == 16 ? MF_CHECKED : 0), CMD_THRESH_16G, L"Family Memory Limit: 16 GB");
-    AppendMenuW(hsub_pref, MF_POPUP, (UINT_PTR)hsub_red, L"Red Alert Thresholds (CPU / RAM)");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.surge_sensitivity == 0 ? MF_CHECKED : 0),
+                CMD_SURGE_SENSITIVE, L"Memory Surge: Sensitive (>= 100 MB/s, +400 MB)");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.surge_sensitivity == 1 ? MF_CHECKED : 0),
+                CMD_SURGE_NORMAL, L"Memory Surge: Normal (>= 200 MB/s, +800 MB) (Default)");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.surge_sensitivity == 2 ? MF_CHECKED : 0),
+                CMD_SURGE_RELAXED, L"Memory Surge: Relaxed (>= 400 MB/s, +1.5 GB)");
+    AppendMenuW(hsub_red, MF_STRING | (g_cfg.surge_sensitivity == 3 ? MF_CHECKED : 0),
+                CMD_SURGE_TEST, L"Memory Surge: Test (>= 20 MB/s, +80 MB)");
+    AppendMenuW(hsub_pref, MF_POPUP, (UINT_PTR)hsub_red, L"Red Alert Thresholds (CPU / RAM / Surge)");
 
     HMENU hsub_orange = CreatePopupMenu();
     AppendMenuW(hsub_orange, MF_STRING | (g_cfg.disk_orange_free_pct == 10 ? MF_CHECKED : 0), CMD_DISK_10, L"Disk Free <= 10%");
@@ -2103,15 +2284,16 @@ static void execute_menu_cmd(UINT cmd) {
                 wb_init(&wb, g_wide_line, 512);
                 wb_wstr(&wb, L"Exported snapshot to:\n");
                 wb_wstr(&wb, g_wide_path);
-                MessageBoxW(g_hwnd, g_wide_line, L"Agent Watchdog v1.1", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+                MessageBoxW(g_hwnd, g_wide_line, L"Agent Watchdog v1.2", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
             } else {
-                MessageBoxW(g_hwnd, L"Failed to write snapshot to Downloads.", L"Agent Watchdog v1.1", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+                MessageBoxW(g_hwnd, L"Failed to write snapshot to Downloads.", L"Agent Watchdog v1.2", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
             }
             break;
         }
-        case CMD_THRESH_4G: g_cfg.family_thresh_gb = 4; cfg_save_to_registry(&g_cfg); refresh_and_update(); break;
-        case CMD_THRESH_8G: g_cfg.family_thresh_gb = 8; cfg_save_to_registry(&g_cfg); refresh_and_update(); break;
-        case CMD_THRESH_16G: g_cfg.family_thresh_gb = 16; cfg_save_to_registry(&g_cfg); refresh_and_update(); break;
+        case CMD_SURGE_SENSITIVE: g_cfg.surge_sensitivity = 0; cfg_save_to_registry(&g_cfg); for (int i = 0; i < 4; i++) clear_family_surge(i); refresh_and_update(); break;
+        case CMD_SURGE_NORMAL: g_cfg.surge_sensitivity = 1; cfg_save_to_registry(&g_cfg); for (int i = 0; i < 4; i++) clear_family_surge(i); refresh_and_update(); break;
+        case CMD_SURGE_RELAXED: g_cfg.surge_sensitivity = 2; cfg_save_to_registry(&g_cfg); for (int i = 0; i < 4; i++) clear_family_surge(i); refresh_and_update(); break;
+        case CMD_SURGE_TEST: g_cfg.surge_sensitivity = 3; cfg_save_to_registry(&g_cfg); for (int i = 0; i < 4; i++) clear_family_surge(i); refresh_and_update(); break;
         case CMD_CPU_70: g_cfg.cpu_red_pct = 70; cfg_save_to_registry(&g_cfg); refresh_and_update(); break;
         case CMD_CPU_85: g_cfg.cpu_red_pct = 85; cfg_save_to_registry(&g_cfg); refresh_and_update(); break;
         case CMD_CPU_95: g_cfg.cpu_red_pct = 95; cfg_save_to_registry(&g_cfg); refresh_and_update(); break;
@@ -2130,12 +2312,11 @@ static void execute_menu_cmd(UINT cmd) {
             cfg_save_to_registry(&g_cfg);
             refresh_and_update();
             break;
-        case CMD_KILL_OVER_LIMIT: {
-            uint64_t thresh_bytes = g_cfg.family_thresh_gb << 30;
+        case CMD_KILL_SURGING: {
             int kill_wsl = 0;
             for (int i = 0; i < 4; i++) {
                 const BucketStats* b = &g_buckets[i];
-                if (b->private_bytes >= thresh_bytes) {
+                if (g_surge[i].is_surging) {
                     if (i == BUCKET_AGY) {
                         terminate_pids(b->agy_child_pids, b->agy_child_len);
                     } else if (i == BUCKET_WSL) {
@@ -2143,6 +2324,7 @@ static void execute_menu_cmd(UINT cmd) {
                     } else {
                         terminate_pids(b->pids, b->pid_len);
                     }
+                    clear_family_surge(i);
                 }
             }
             if (kill_wsl) run_wsl_shutdown();
@@ -2152,23 +2334,27 @@ static void execute_menu_cmd(UINT cmd) {
         case CMD_KILL_CLAUDE: {
             const BucketStats* b = &g_buckets[BUCKET_CLAUDE];
             terminate_pids(b->pids, b->pid_len);
+            clear_family_surge(BUCKET_CLAUDE);
             refresh_and_update();
             break;
         }
         case CMD_KILL_AGY_CHILDREN: {
             const BucketStats* b = &g_buckets[BUCKET_AGY];
             terminate_pids(b->agy_child_pids, b->agy_child_len);
+            clear_family_surge(BUCKET_AGY);
             refresh_and_update();
             break;
         }
         case CMD_KILL_TERM: {
             const BucketStats* b = &g_buckets[BUCKET_TERM];
             terminate_pids(b->pids, b->pid_len);
+            clear_family_surge(BUCKET_TERM);
             refresh_and_update();
             break;
         }
         case CMD_SHUTDOWN_WSL:
             run_wsl_shutdown();
+            clear_family_surge(BUCKET_WSL);
             refresh_and_update();
             break;
         case CMD_KILL_ALL_NUCLEAR:
@@ -2181,6 +2367,7 @@ static void execute_menu_cmd(UINT cmd) {
                 terminate_pids(g_buckets[BUCKET_TERM].pids, g_buckets[BUCKET_TERM].pid_len);
                 terminate_pids(g_buckets[BUCKET_AGY].agy_child_pids, g_buckets[BUCKET_AGY].agy_child_len);
                 run_wsl_shutdown();
+                for (int i = 0; i < 4; i++) clear_family_surge(i);
                 refresh_and_update();
             }
             break;
@@ -2328,7 +2515,7 @@ void __stdcall WinMainCRTStartup(void) {
     int flag_ver = 0, flag_snap = 0, flag_out = 0;
     if (parse_cli_flags(&flag_ver, &flag_snap, &flag_out)) {
         if (flag_ver) {
-            static const char ver_str[] = "Agent Watchdog 1.1.1\n";
+            static const char ver_str[] = "Agent Watchdog 1.2.0\n";
             write_stdout_utf8(ver_str, sizeof(ver_str) - 1);
             ExitProcess(0);
         }
@@ -2344,8 +2531,8 @@ void __stdcall WinMainCRTStartup(void) {
     if (h_mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         MessageBoxW(
             NULL,
-            L"Agent Watchdog v1.1 is already running.\nLeft-click the tray icon (or press Ctrl+Alt+End) for Kill Switch; right-click for details.",
-            L"Agent Watchdog v1.1",
+            L"Agent Watchdog v1.2 is already running.\nLeft-click the tray icon (or press Ctrl+Alt+End) for Kill Switch; right-click for details.",
+            L"Agent Watchdog v1.2",
             MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND
         );
         CloseHandle(h_mutex);

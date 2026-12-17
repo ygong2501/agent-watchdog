@@ -303,20 +303,20 @@
       <img src="./logo.png" alt="Agent Watchdog">
       <div>
         <h1>Agent Watchdog</h1>
-        <p>46.5 KB zero-CRT Windows 11 tray monitor &amp; kill switch</p>
+        <p>48.5 KB zero-CRT Windows 11 tray monitor &amp; kill switch</p>
       </div>
     </div>
     <div class="actions">
-      <a class="btn primary" href="https://github.com/ygong2501/agent-watchdog/releases/latest">Download v1.1.1</a>
+      <a class="btn primary" href="https://github.com/ygong2501/agent-watchdog/releases/latest">Download v1.2.0</a>
       <a class="btn" href="https://github.com/ygong2501/agent-watchdog">GitHub</a>
     </div>
   </header>
 
   <div class="stats">
-    <span><strong>47,616 B</strong> .exe (no UPX)</span>
-    <span><strong>25,523 B</strong> .zip</span>
+    <span><strong>49,664 B</strong> .exe (no UPX)</span>
+    <span><strong>26,572 B</strong> .zip</span>
     <span><strong>5 OS DLLs</strong> (0 CRT)</span>
-    <span><strong>2.90 MB</strong> working set</span>
+    <span><strong>2.95 MB</strong> working set</span>
     <span><strong>0</strong> heap alloc / 2s tick</span>
   </div>
 
@@ -326,7 +326,7 @@
       <h2>Runtime Dataflow DAG</h2>
       <div class="tabs" role="tablist" aria-label="Simulate system state">
         <button class="tab active" type="button" data-sim="normal">Normal</button>
-        <button class="tab" type="button" data-sim="red">Runaway Claude (&gt;8 GB)</button>
+        <button class="tab" type="button" data-sim="red">Runaway Claude (+450 MB/s)</button>
         <button class="tab" type="button" data-sim="sleep">Wake Sleeping USB Disk</button>
         <button class="tab" type="button" data-sim="orange">Disk &lt;= 20% Free</button>
       </div>
@@ -394,7 +394,7 @@
         <!-- Node: Alert Engine -->
         <rect id="n-engine" class="node-box" x="472" y="62" width="170" height="88"/>
         <text x="484" y="84" font-size="12.5" font-weight="700" fill="#003359">Alert Evaluator</text>
-        <text x="484" y="103" font-size="11" fill="#4f6d8b">CPU · RAM · Group GB</text>
+        <text x="484" y="103" font-size="11" fill="#4f6d8b">CPU · RAM · Surge MB/s</text>
         <text x="484" y="119" font-size="11" fill="#4f6d8b">Disk % (skips cloud)</text>
         <text id="txt-engine" x="484" y="137" font-size="11" font-weight="700" fill="#336b07">State: Normal (64-bit int)</text>
 
@@ -572,7 +572,7 @@
     <div class="sec-head">
       <h2>Binary &amp; Memory Breakdown</h2>
       <div class="tabs">
-        <button class="tab active" type="button" data-size="after">After: Zero-CRT C (46.5 KB / 3.52 MB)</button>
+        <button class="tab active" type="button" data-size="after">After: Zero-CRT C (48.5 KB / 3.55 MB)</button>
         <button class="tab" type="button" data-size="before">Before: Rust v1.0 (561.5 KB / 5.54 MB)</button>
       </div>
     </div>
@@ -581,14 +581,14 @@
       <svg viewBox="0 0 880 164" role="img" aria-label="Binary and memory proportions before and after">
         <!-- Row 1: Disk Binary (scale: 574,976 B = 856 px) -->
         <text x="12" y="18" font-size="12" font-weight="700" fill="#003359">On-Disk Binary</text>
-        <text id="disk-summary" class="mono" x="868" y="18" text-anchor="end" font-size="11.5" font-weight="700" fill="#005fb2">47,616 B (46.5 KB, -91.7%)</text>
+        <text id="disk-summary" class="mono" x="868" y="18" text-anchor="end" font-size="11.5" font-weight="700" fill="#005fb2">49,664 B (48.5 KB, -91.4%)</text>
         <rect x="12" y="25" width="856" height="22" rx="5" fill="#e1f0fb" stroke="#bce2ff" stroke-width="1"/>
-        <rect id="seg-code" class="seg" x="12" y="25" width="44" height="22" rx="4" fill="#2c94e4"/>
-        <rect id="seg-rsrc" class="seg" x="56" y="25" width="17" height="22" fill="#e8842c"/>
-        <rect id="seg-hdr" class="seg" x="73" y="25" width="10" height="22" rx="3" fill="#003359"/>
+        <rect id="seg-code" class="seg" x="12" y="25" width="47" height="22" rx="4" fill="#2c94e4"/>
+        <rect id="seg-rsrc" class="seg" x="59" y="25" width="17" height="22" fill="#e8842c"/>
+        <rect id="seg-hdr" class="seg" x="76" y="25" width="10" height="22" rx="3" fill="#003359"/>
 
         <rect x="12" y="54" width="10" height="10" rx="2" fill="#2c94e4"/>
-        <text id="lbl-code" class="mono" x="26" y="63" font-size="10.5" fill="#003359">.text+.rdata 29.0K</text>
+        <text id="lbl-code" class="mono" x="26" y="63" font-size="10.5" fill="#003359">.text+.rdata 31.0K</text>
         <rect x="220" y="54" width="10" height="10" rx="2" fill="#e8842c"/>
         <text id="lbl-rsrc" class="mono" x="234" y="63" font-size="10.5" fill="#003359">PNG .rsrc 11.0K</text>
         <rect x="428" y="54" width="10" height="10" rx="2" fill="#003359"/>
@@ -596,16 +596,16 @@
 
         <!-- Row 2: Live Memory (scale: 5,668 KB = 856 px) -->
         <text x="12" y="102" font-size="12" font-weight="700" fill="#003359">Live Private Commit (PrivateMemorySize64)</text>
-        <text id="mem-summary" class="mono" x="868" y="102" text-anchor="end" font-size="11.5" font-weight="700" fill="#005fb2">3,604 KB (3.52 MB, -36.4%) · WorkingSetPrivate 2.90 MB</text>
+        <text id="mem-summary" class="mono" x="868" y="102" text-anchor="end" font-size="11.5" font-weight="700" fill="#005fb2">3,632 KB (3.55 MB, -35.9%) · WorkingSetPrivate 2.95 MB</text>
         <rect x="12" y="109" width="856" height="22" rx="5" fill="#e1f0fb" stroke="#bce2ff" stroke-width="1"/>
         <rect id="seg-mem-os" class="seg" x="12" y="109" width="278" height="22" rx="4" fill="#c4e1f7"/>
-        <rect id="seg-mem-app" class="seg" x="290" y="109" width="173" height="22" fill="#2c94e4"/>
-        <rect id="seg-mem-misc" class="seg" x="463" y="109" width="93" height="22" rx="3" fill="#003359"/>
+        <rect id="seg-mem-app" class="seg" x="290" y="109" width="178" height="22" fill="#2c94e4"/>
+        <rect id="seg-mem-misc" class="seg" x="468" y="109" width="93" height="22" rx="3" fill="#003359"/>
 
         <rect x="12" y="138" width="10" height="10" rx="2" fill="#c4e1f7"/>
         <text id="lbl-mem-os" class="mono" x="26" y="147" font-size="10.5" fill="#003359">SHELL32 25 OS DLLs ~1.80 MB</text>
         <rect id="sw-mem-app" x="280" y="138" width="10" height="10" rx="2" fill="#2c94e4"/>
-        <text id="lbl-mem-app" class="mono" x="294" y="147" font-size="10.5" fill="#003359">Static + NT buf ~1.12 MB</text>
+        <text id="lbl-mem-app" class="mono" x="294" y="147" font-size="10.5" fill="#003359">Static + NT buf ~1.15 MB</text>
         <rect x="576" y="138" width="10" height="10" rx="2" fill="#003359"/>
         <text id="lbl-mem-misc" class="mono" x="590" y="147" font-size="10.5" fill="#003359">Stacks + GDI ~0.60 MB</text>
       </svg>
@@ -757,11 +757,11 @@ AgentWatchdog.exe --snapshot --out snapshot.tsv</pre>
       rowClaude.setAttribute("fill", "#fee9e5");
       rowClaude.setAttribute("stroke", "#ba3b2e");
       txtClaude.setAttribute("fill", "#ba3b2e");
-      txtClaude.textContent = "3. Claude (9.8 GB !)";
+      txtClaude.textContent = "3. Claude (+450 MB/s !)";
       nEngine.setAttribute("fill", "#fee9e5");
       nEngine.setAttribute("stroke", "#ba3b2e");
       txtEngine.setAttribute("fill", "#ba3b2e");
-      txtEngine.textContent = "RED: Group >= 8 GB";
+      txtEngine.textContent = "RED: Surge >= 200 MB/s";
       trayBg.setAttribute("fill", "#dc2626");
       trayBg.setAttribute("stroke", "#fca5a5");
       trayDiv.setAttribute("stroke", "#991b1b");
@@ -783,7 +783,7 @@ AgentWatchdog.exe --snapshot --out snapshot.tsv</pre>
       txtKillTitle.textContent = "CLICK TO KILL CLAUDE";
       txtKillSub.setAttribute("fill", "#ba3b2e");
       txtKillSub.textContent = "Frees 9.80 GB immediately";
-      readoutEl.textContent = "Claude crossed 8 GB. Tray icon turns red. Click the pulsing Kill Switch node in the diagram.";
+      readoutEl.textContent = "Claude surged +450 MB/s (>4x baseline & 200 MB/s floor); steady high RAM stays normal. Click Kill Switch.";
       tagEl.className = "tag red";
       tagEl.textContent = "RED ALERT";
     } else if (mode === "sleep") {
@@ -894,23 +894,23 @@ AgentWatchdog.exe --snapshot --out snapshot.tsv</pre>
       var mode = b.getAttribute("data-size");
       sizeBtns.forEach(function (x) { x.classList.toggle("active", x === b); });
       if (mode === "after") {
-        segCode.setAttribute("width", "44");
-        segRsrc.setAttribute("x", "56");
+        segCode.setAttribute("width", "47");
+        segRsrc.setAttribute("x", "59");
         segRsrc.setAttribute("width", "17");
-        segHdr.setAttribute("x", "73");
+        segHdr.setAttribute("x", "76");
         segHdr.setAttribute("width", "10");
-        diskSummary.textContent = "47,616 B (46.5 KB, -91.7%)";
-        lblCode.textContent = ".text+.rdata 29.0K";
+        diskSummary.textContent = "49,664 B (48.5 KB, -91.4%)";
+        lblCode.textContent = ".text+.rdata 31.0K";
         lblRsrc.textContent = "PNG .rsrc 11.0K";
         lblHdr.textContent = "PE tables 6.5K";
 
         segMemApp.setAttribute("fill", "#2c94e4");
-        segMemApp.setAttribute("width", "173");
-        segMemMisc.setAttribute("x", "463");
+        segMemApp.setAttribute("width", "178");
+        segMemMisc.setAttribute("x", "468");
         segMemMisc.setAttribute("width", "93");
         swMemApp.setAttribute("fill", "#2c94e4");
-        memSummary.textContent = "3,604 KB (3.52 MB, -36.4%) · WorkingSetPrivate 2.90 MB";
-        lblMemApp.textContent = "Static + NT buf ~1.12 MB";
+        memSummary.textContent = "3,632 KB (3.55 MB, -35.9%) · WorkingSetPrivate 2.95 MB";
+        lblMemApp.textContent = "Static + NT buf ~1.15 MB";
         lblMemMisc.textContent = "Stacks + GDI ~0.60 MB";
       } else {
         segCode.setAttribute("width", "381");
