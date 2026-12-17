@@ -321,6 +321,8 @@ static HFONT g_font = NULL;
 static HICON g_hicon = NULL;
 static UINT g_taskbar_created_msg = 0;
 static uint8_t g_in_menu = 0;
+static uint8_t g_tray_promoted_ok = 0;
+static uint8_t g_tray_promote_checks = 0;
 
 static uint8_t g_inside_mask[4096]; // max 64*64 icon size
 static uint8_t g_mask_bits[512];    // max 64*64/8 bytes
@@ -1309,17 +1311,11 @@ static void set_autorun_enabled(int enable) {
 }
 
 static void ensure_tray_icon_promoted(size_t* out_matched, int* out_updated) {
-    size_t exe_len = get_current_exe_path(g_wide_path, 512);
-    const wchar_t* suffix = L"\\agentwatchdog.exe";
-    if (exe_len > 0) {
-        size_t pos = exe_len;
-        while (pos > 0 && g_wide_path[pos - 1] != L'\\') pos--;
-        if (pos > 0) suffix = &g_wide_path[pos - 1];
-    }
-    size_t suf_len = my_wcslen(suffix);
-
     *out_matched = 0;
     *out_updated = 0;
+
+    size_t exe_len = get_current_exe_path(g_wide_path, 512);
+    if (exe_len == 0) return;
 
     HKEY h_root = NULL;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Control Panel\\NotifyIconSettings", 0, KEY_READ, &h_root) != ERROR_SUCCESS) {
@@ -1344,7 +1340,20 @@ static void ensure_tray_icon_promoted(size_t* out_matched, int* out_updated) {
             if (len >= 520) len = 519;
             g_wide_tmp[len] = 0;
             size_t actual_len = my_wcslen(g_wide_tmp);
-            if (ends_with_wstr_ci(g_wide_tmp, actual_len, suffix, suf_len)) {
+
+            int path_match = 0;
+            if (actual_len > 0 && g_wide_tmp[0] == L'{') {
+                size_t k = 1;
+                while (k < actual_len && g_wide_tmp[k] != L'}') k++;
+                if (k + 1 < actual_len && g_wide_tmp[k] == L'}' && g_wide_tmp[k + 1] == L'\\') {
+                    size_t tail_len = actual_len - (k + 1);
+                    path_match = ends_with_wstr_ci(g_wide_path, exe_len, g_wide_tmp + k + 1, tail_len);
+                }
+            } else {
+                path_match = eq_wstr_ci(g_wide_tmp, g_wide_path);
+            }
+
+            if (path_match) {
                 uint32_t uid = 0;
                 int has_uid = reg_read_dword(h_sub, L"UID", &uid);
                 if (!has_uid || uid == ID_TRAY_MAIN) {
@@ -1617,6 +1626,9 @@ static void make_nid(NOTIFYICONDATAW* nid, const AlertEval* ev, HICON hicon) {
 }
 
 static void register_tray_icon(void) {
+    g_tray_promoted_ok = 0;
+    g_tray_promote_checks = 0;
+
     AlertEval ev = evaluate_alerts();
     HICON new_icon = build_live_icon(&ev);
     HICON old_icon = g_hicon;
@@ -1634,20 +1646,24 @@ static void register_tray_icon(void) {
 
     Shell_NotifyIconW(NIM_ADD, &nid);
 
-    if (matched_before == 0) {
-        int promoted_new = 0;
-        for (int attempt = 0; attempt < 8; attempt++) {
-            Sleep(80);
+    if (matched_before > 0 && !updated_before) {
+        g_tray_promoted_ok = 1;
+    } else {
+        for (int attempt = 0; attempt < 12; attempt++) {
+            Sleep(100);
             size_t m = 0;
             int u = 0;
             ensure_tray_icon_promoted(&m, &u);
-            if (u) promoted_new = 1;
-            if (m >= 1 && !u) break;
-        }
-        if (promoted_new) {
-            SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"TraySettings");
-            Shell_NotifyIconW(NIM_DELETE, &nid);
-            Shell_NotifyIconW(NIM_ADD, &nid);
+            if (m >= 1) {
+                if (u || updated_before) {
+                    SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"TraySettings");
+                    Sleep(50);
+                    Shell_NotifyIconW(NIM_DELETE, &nid);
+                    Shell_NotifyIconW(NIM_ADD, &nid);
+                }
+                g_tray_promoted_ok = 1;
+                break;
+            }
         }
     }
 
@@ -1664,6 +1680,23 @@ static void refresh_and_update(void) {
     NOTIFYICONDATAW nid;
     make_nid(&nid, &ev, g_hicon);
     Shell_NotifyIconW(NIM_MODIFY, &nid);
+
+    if (!g_tray_promoted_ok && g_tray_promote_checks < 5) {
+        g_tray_promote_checks++;
+        size_t m = 0;
+        int u = 0;
+        ensure_tray_icon_promoted(&m, &u);
+        if (m >= 1) {
+            g_tray_promoted_ok = 1;
+            if (u) {
+                SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"TraySettings");
+                Sleep(50);
+                Shell_NotifyIconW(NIM_DELETE, &nid);
+                Shell_NotifyIconW(NIM_ADD, &nid);
+            }
+        }
+    }
+
     if (old_icon) DestroyIcon(old_icon);
 }
 
@@ -1959,7 +1992,7 @@ static void show_details_menu(POINT anchor) {
     AppendMenuW(hmenu, MF_SEPARATOR, 0, NULL);
 
     HMENU hsub_pref = CreatePopupMenu();
-    AppendMenuW(hsub_pref, MF_STRING, 0, L"Version: Agent Watchdog v1.1.0");
+    AppendMenuW(hsub_pref, MF_STRING, 0, L"Version: Agent Watchdog v1.1.1");
     AppendMenuW(hsub_pref, MF_SEPARATOR, 0, NULL);
     AppendMenuW(hsub_pref, MF_STRING | (is_autorun_enabled() ? MF_CHECKED : 0),
                 CMD_TOGGLE_AUTORUN, L"Start with Windows (Current Path)");
@@ -2295,7 +2328,7 @@ void __stdcall WinMainCRTStartup(void) {
     int flag_ver = 0, flag_snap = 0, flag_out = 0;
     if (parse_cli_flags(&flag_ver, &flag_snap, &flag_out)) {
         if (flag_ver) {
-            static const char ver_str[] = "Agent Watchdog 1.1.0\n";
+            static const char ver_str[] = "Agent Watchdog 1.1.1\n";
             write_stdout_utf8(ver_str, sizeof(ver_str) - 1);
             ExitProcess(0);
         }
