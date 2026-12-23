@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://ygong2501.github.io/agent-watchdog/">Development Story</a> ·
-  <a href="https://github.com/ygong2501/agent-watchdog/releases/latest">Download v1.2.0</a>
+  <a href="https://github.com/ygong2501/agent-watchdog/releases/latest">Download v1.3.0</a>
 </p>
 
 ---
@@ -19,10 +19,10 @@
 
 | Item | Result |
 | --- | --- |
-| Single executable | `49,664` bytes (`48.5 KB`) |
-| Zip archive | `26,572` bytes (`25.9 KB`) |
+| Single executable | `58,368` bytes (`57.0 KB`) |
+| Zip archive | `31,677` bytes (`30.9 KB`) |
 | Imported libraries | `KERNEL32.dll`, `USER32.dll`, `GDI32.dll`, `SHELL32.dll`, `ADVAPI32.dll` |
-| Live memory | `~3.55 MB` private commit, `~2.95 MB` active private working set |
+| Live memory | `~3.34 MB` private commit, `~2.68 MB` active private working set |
 
 ## What It Does
 
@@ -32,7 +32,9 @@
 - **First-class kill switch**: Left-click the tray icon or press `Ctrl + Alt + End` to open the kill switch menu, then press `1` through `4` to stop a group or shut down Windows Subsystem for Linux. Stopping Antigravity child tools keeps the main editor window open.
 - **Built not to crash**: Runs at high process priority using static arrays and 64-bit integer math with zero dynamic heap allocations during each 2-second refresh. Disk polling runs on a separate low-priority thread with a `64 KB` stack behind a non-blocking `SRWLOCK` so sleeping external USB drives never freeze the menu.
 - **Active USB disk keep-awake**: Detects USB-attached drives via `IOCTL_STORAGE_QUERY_PROPERTY` (`BusTypeUsb`) and sends a 60-second wake pulse (`IOCTL_STORAGE_CHECK_VERIFY2` plus a hidden write-through auto-deleted probe with `FlushFileBuffers`) on the isolated disk thread so external drives stay awake with zero leftover files. Stored under `HKCU\Software\AgentWatchdog\KeepUsbAwake`, with a manual `Wake USB Disks Now` action in `Preferences`.
-- **Registry preferences**: Alert thresholds and keep-awake settings persist under `HKCU\Software\AgentWatchdog` and startup registration writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, leaving zero config files on disk.
+- **Claude model-downgrade guard**: Watches `%USERPROFILE%\.claude\projects` recursively with `ReadDirectoryChangesW` (zero idle CPU) for new `model_refusal_fallback` events after launch. When a safety flag switches a session to an older model, it stops only that session's worker tree (sparing the Claude Desktop window and unrelated sessions), chimes, raises a tray notification banner, and records the details in the right-click menu. Controlled by `Auto-Stop Claude on Model Downgrade` in `Preferences`.
+- **Family CPU priority and E-core steering**: Adds a `Process Priority` submenu to switch `Antigravity` or `Claude` between `High (Above Normal / P-Cores)`, `Normal (Default)`, and `Low (Below Normal / E-Cores)` using `GetSystemCpuSetInformation`, `SetPriorityClass`, `SetProcessInformation`, and `SetProcessDefaultCpuSets`. Low mode spares main interactive GUI windows, and Watchdog itself stays at `High` priority.
+- **Registry preferences**: Alert thresholds, keep-awake, downgrade guard, and priority settings persist under `HKCU\Software\AgentWatchdog` and startup registration writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, leaving zero config files on disk.
 
 ## Building from Source
 
@@ -42,7 +44,7 @@ Install the Windows SDK and the Visual Studio x64 C toolchain, then run:
 build.bat
 ```
 
-Outputs are written to `dist\AgentWatchdog.exe` and `dist\AgentWatchdog_v1.2.0.zip`. You can verify imports and take a single snapshot with:
+Outputs are written to `dist\AgentWatchdog.exe` and `dist\AgentWatchdog_v1.3.0.zip`. You can verify imports and take a single snapshot with:
 
 ```bat
 dist\AgentWatchdog.exe --snapshot --out snapshot.tsv

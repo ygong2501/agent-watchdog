@@ -104,6 +104,50 @@ typedef MY_NTSTATUS (NTAPI *PFN_NtQuerySystemInformation)(
 
 static PFN_NtQuerySystemInformation g_NtQuerySystemInformation = NULL;
 
+typedef MY_NTSTATUS (NTAPI *PFN_NtQueryInformationProcess)(
+    HANDLE ProcessHandle,
+    ULONG ProcessInformationClass,
+    PVOID ProcessInformation,
+    ULONG ProcessInformationLength,
+    PULONG ReturnLength
+);
+typedef BOOL (WINAPI *PFN_GetSystemCpuSetInformation)(
+    PVOID Information,
+    ULONG BufferLength,
+    PULONG ReturnedLength,
+    HANDLE Process,
+    ULONG Flags
+);
+typedef BOOL (WINAPI *PFN_SetProcessDefaultCpuSets)(
+    HANDLE Process,
+    const ULONG* CpuSetIds,
+    ULONG CpuSetIdCount
+);
+typedef BOOL (WINAPI *PFN_SetProcessInformation)(
+    HANDLE hProcess,
+    int ProcessInformationClass,
+    PVOID ProcessInformation,
+    DWORD ProcessInformationSize
+);
+
+#define MY_PROCESS_COMMAND_LINE_INFORMATION 60
+#define MY_PROCESS_POWER_THROTTLING_CLASS 4
+#define MY_PROCESS_POWER_THROTTLING_CURRENT_VERSION 1
+#define MY_PROCESS_POWER_THROTTLING_EXECUTION_SPEED 0x1U
+
+typedef struct _MY_PROCESS_POWER_THROTTLING_STATE {
+    uint32_t Version;
+    uint32_t ControlMask;
+    uint32_t StateMask;
+} MY_PROCESS_POWER_THROTTLING_STATE;
+
+typedef char assert_ppts_12[sizeof(MY_PROCESS_POWER_THROTTLING_STATE) == 12 ? 1 : -1];
+
+static PFN_NtQueryInformationProcess g_NtQueryInformationProcess = NULL;
+static PFN_GetSystemCpuSetInformation g_GetSystemCpuSetInformation = NULL;
+static PFN_SetProcessDefaultCpuSets g_SetProcessDefaultCpuSets = NULL;
+static PFN_SetProcessInformation g_SetProcessInformation = NULL;
+
 #define MY_IOCTL_STORAGE_QUERY_PROPERTY 0x002D1400U
 #define MY_IOCTL_STORAGE_CHECK_VERIFY2  0x002D0800U
 #define MY_BUS_TYPE_USB 7U
@@ -140,6 +184,7 @@ typedef char assert_sdd_bustype[offsetof(MY_STORAGE_DEVICE_DESCRIPTOR_HDR, BusTy
 #define ID_TRAY_MAIN 1
 #define TIMER_REFRESH_ID 100
 #define WM_TRAY_ICON (WM_APP + 1)
+#define WM_CLAUDE_FALLBACK (WM_APP + 2)
 #define HOTKEY_KILL_SWITCH_ID 1
 
 #define CMD_REFRESH 1001
@@ -170,6 +215,14 @@ typedef char assert_sdd_bustype[offsetof(MY_STORAGE_DEVICE_DESCRIPTOR_HDR, BusTy
 #define CMD_TOGGLE_VIRTUAL_DISK 1055
 #define CMD_TOGGLE_USB_WAKE 1056
 #define CMD_WAKE_USB_NOW 1057
+#define CMD_TOGGLE_CLAUDE_GUARD 1058
+#define CMD_CLEAR_FALLBACK_ALERT 1059
+#define CMD_PRIO_AGY_LOW 1060
+#define CMD_PRIO_AGY_NORMAL 1061
+#define CMD_PRIO_AGY_HIGH 1062
+#define CMD_PRIO_CLD_LOW 1063
+#define CMD_PRIO_CLD_NORMAL 1064
+#define CMD_PRIO_CLD_HIGH 1065
 
 #define CMD_KILL_SURGING 2000
 #define CMD_KILL_CLAUDE 2001
@@ -228,6 +281,7 @@ typedef struct {
     int64_t create_time;
     int64_t cpu_100ns;
     uint64_t io_bytes;
+    uint8_t prio_mode_applied; // 0xFF = unknown/untouched, 0 = Low, 1 = Normal, 2 = High
 } HistSlot;
 
 typedef struct {
@@ -287,7 +341,29 @@ typedef struct {
     uint32_t disk_orange_free_pct;
     uint8_t ignore_virtual_disks;
     uint8_t keep_usb_awake;
+    uint8_t auto_stop_model_fallback;
+    uint8_t agy_prio_mode;    // 0=Low/E-Cores, 1=Normal, 2=High
+    uint8_t claude_prio_mode; // 0=Low/E-Cores, 1=Normal, 2=High
 } AlertConfig;
+
+typedef struct {
+    uint8_t active;
+    uint64_t hash;
+    uint64_t last_offset;
+    uint64_t last_ms;
+} JsonlTrack;
+
+typedef struct {
+    uint8_t active;
+    char timestamp[32];
+    char orig_model[48];
+    char fallback_model[48];
+    char category[32];
+    char session_id[48];
+    char slug_uuid[48];
+    char cwd[256];
+    uint32_t killed_procs;
+} FallbackEvent;
 
 typedef struct {
     uint8_t global_red;
@@ -334,6 +410,26 @@ static DiskSnapshot g_last_disks;
 static BucketStats g_buckets[4];
 static FamilySurgeState g_surge[4];
 static uint64_t g_surge_last_ms = 0;
+static size_t g_last_proc_count = 0;
+
+static uint32_t g_ecore_ids[64];
+static uint32_t g_ecore_count = 0;
+static uint8_t g_cpu_topo_buf[16384];
+static uint8_t g_cmdline_buf[8192];
+
+static SRWLOCK g_fallback_lock = SRWLOCK_INIT;
+static FallbackEvent g_pending_fallback;
+static FallbackEvent g_last_fallback;
+static JsonlTrack g_jsonl_tracks[32];
+static uint64_t g_seen_event_hashes[16];
+static uint32_t g_seen_event_idx = 0;
+static char g_start_utc_iso[24];
+static uint8_t g_dir_notify_buf[16384];
+static char g_jsonl_tail_buf[65536];
+static wchar_t g_guard_dir[320];
+static wchar_t g_guard_file[520];
+static volatile LONG g_auto_stop_fallback_flag = 1;
+static HANDLE g_guard_dir_handle = INVALID_HANDLE_VALUE;
 
 static void update_surge_detector(uint64_t now_ms);
 
@@ -722,7 +818,7 @@ static int pid_map_lookup(uint32_t pid) {
     return -1;
 }
 
-static int hist_lookup(uint32_t pid, int64_t create_time, int64_t* out_cpu, uint64_t* out_io) {
+static int hist_lookup(uint32_t pid, int64_t create_time, int64_t* out_cpu, uint64_t* out_io, uint8_t* out_prio) {
     uint32_t idx = hash_pid(pid);
     for (uint32_t i = 0; i < HASH_CAP; i++) {
         const HistSlot* slot = &g_hist_curr[idx];
@@ -730,6 +826,7 @@ static int hist_lookup(uint32_t pid, int64_t create_time, int64_t* out_cpu, uint
         if (slot->pid == pid && slot->create_time == create_time) {
             *out_cpu = slot->cpu_100ns;
             *out_io = slot->io_bytes;
+            if (out_prio) *out_prio = slot->prio_mode_applied;
             return 1;
         }
         idx = (idx + 1) & (HASH_CAP - 1);
@@ -737,7 +834,7 @@ static int hist_lookup(uint32_t pid, int64_t create_time, int64_t* out_cpu, uint
     return 0;
 }
 
-static void hist_insert_next(uint32_t pid, int64_t create_time, int64_t cpu_100ns, uint64_t io_bytes) {
+static void hist_insert_next(uint32_t pid, int64_t create_time, int64_t cpu_100ns, uint64_t io_bytes, uint8_t prio_mode) {
     uint32_t idx = hash_pid(pid);
     for (uint32_t i = 0; i < HASH_CAP; i++) {
         HistSlot* slot = &g_hist_next[idx];
@@ -747,10 +844,130 @@ static void hist_insert_next(uint32_t pid, int64_t create_time, int64_t cpu_100n
             slot->create_time = create_time;
             slot->cpu_100ns = cpu_100ns;
             slot->io_bytes = io_bytes;
+            slot->prio_mode_applied = prio_mode;
             return;
         }
         idx = (idx + 1) & (HASH_CAP - 1);
     }
+}
+
+static void reset_applied_priorities(void) {
+    for (uint32_t i = 0; i < HASH_CAP; i++) {
+        if (g_hist_curr[i].occupied) {
+            g_hist_curr[i].prio_mode_applied = 0xFE;
+        }
+    }
+}
+
+static void init_cpu_topology(void) {
+    g_ecore_count = 0;
+    if (!g_GetSystemCpuSetInformation) return;
+    ULONG ret_len = 0;
+    g_GetSystemCpuSetInformation(NULL, 0, &ret_len, NULL, 0);
+    if (ret_len == 0 || ret_len > sizeof(g_cpu_topo_buf)) return;
+    if (!g_GetSystemCpuSetInformation(g_cpu_topo_buf, ret_len, &ret_len, NULL, 0)) return;
+
+    uint8_t min_eff = 255;
+    uint8_t max_eff = 0;
+    ULONG off = 0;
+    while (off + 20 <= ret_len) {
+        uint32_t sz = *(const uint32_t*)(g_cpu_topo_buf + off);
+        uint32_t ty = *(const uint32_t*)(g_cpu_topo_buf + off + 4);
+        if (sz == 0 || off + sz > ret_len) break;
+        if (ty == 0) {
+            uint8_t eff = g_cpu_topo_buf[off + 18];
+            if (eff < min_eff) min_eff = eff;
+            if (eff > max_eff) max_eff = eff;
+        }
+        off += sz;
+    }
+
+    if (max_eff <= min_eff) return;
+
+    off = 0;
+    while (off + 20 <= ret_len && g_ecore_count < 64) {
+        uint32_t sz = *(const uint32_t*)(g_cpu_topo_buf + off);
+        uint32_t ty = *(const uint32_t*)(g_cpu_topo_buf + off + 4);
+        if (sz == 0 || off + sz > ret_len) break;
+        if (ty == 0 && g_cpu_topo_buf[off + 18] == min_eff) {
+            uint32_t id = *(const uint32_t*)(g_cpu_topo_buf + off + 8);
+            g_ecore_ids[g_ecore_count++] = id;
+        }
+        off += sz;
+    }
+}
+
+static int query_proc_cmdline_w(uint32_t pid, const wchar_t** out_buf, size_t* out_len) {
+    *out_buf = NULL;
+    *out_len = 0;
+    if (!g_NtQueryInformationProcess || pid == 0) return 0;
+
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) return 0;
+    ULONG ret = 0;
+    MY_NTSTATUS st = g_NtQueryInformationProcess(
+        h, MY_PROCESS_COMMAND_LINE_INFORMATION,
+        g_cmdline_buf, (ULONG)sizeof(g_cmdline_buf), &ret
+    );
+    CloseHandle(h);
+    if (st != MY_STATUS_SUCCESS || ret < sizeof(MY_UNICODE_STRING)) return 0;
+
+    const MY_UNICODE_STRING* u = (const MY_UNICODE_STRING*)g_cmdline_buf;
+    if (!u->Buffer || u->Length == 0) return 0;
+    const uint8_t* ptr = (const uint8_t*)u->Buffer;
+    if (ptr < g_cmdline_buf || ptr + u->Length > g_cmdline_buf + sizeof(g_cmdline_buf)) return 0;
+
+    *out_buf = (const wchar_t*)u->Buffer;
+    *out_len = (size_t)u->Length / sizeof(wchar_t);
+    return 1;
+}
+
+static int is_claude_electron_ui_cmd(const wchar_t* cmd, size_t len) {
+    if (!cmd || len == 0) return 0;
+    if (contains_wstr_ci(cmd, len, "--type=")) return 1;
+    if (contains_wstr_ci(cmd, len, "--restarted-by-app")) return 1;
+    if (contains_wstr_ci(cmd, len, "\\windowsapps\\claude_")) return 1;
+    return 0;
+}
+
+static int is_claude_electron_ui(uint32_t pid) {
+    const wchar_t* cmd = NULL;
+    size_t len = 0;
+    if (!query_proc_cmdline_w(pid, &cmd, &len)) return 0;
+    return is_claude_electron_ui_cmd(cmd, len);
+}
+
+static int apply_process_priority(uint32_t pid, uint8_t mode) {
+    HANDLE h = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_SET_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) h = OpenProcess(PROCESS_SET_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) return 0;
+
+    DWORD prio = NORMAL_PRIORITY_CLASS;
+    MY_PROCESS_POWER_THROTTLING_STATE ppts;
+    ppts.Version = MY_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    ppts.ControlMask = MY_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+    ppts.StateMask = 0;
+
+    if (mode == 0) {
+        prio = BELOW_NORMAL_PRIORITY_CLASS;
+        ppts.StateMask = MY_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+    } else if (mode == 2) {
+        prio = ABOVE_NORMAL_PRIORITY_CLASS;
+    }
+
+    BOOL ok = SetPriorityClass(h, prio);
+    if (g_SetProcessInformation) {
+        g_SetProcessInformation(h, MY_PROCESS_POWER_THROTTLING_CLASS, &ppts, (DWORD)sizeof(ppts));
+    }
+    if (g_SetProcessDefaultCpuSets) {
+        if (mode == 0 && g_ecore_count > 0) {
+            g_SetProcessDefaultCpuSets(h, (const ULONG*)g_ecore_ids, (ULONG)g_ecore_count);
+        } else {
+            g_SetProcessDefaultCpuSets(h, NULL, 0);
+        }
+    }
+    CloseHandle(h);
+    return ok ? 1 : 0;
 }
 
 // ============================================================================
@@ -1105,6 +1322,7 @@ static void sampler_tick(void) {
 
     sample_global_inplace();
     size_t count = query_processes_inplace();
+    g_last_proc_count = count;
     if (count == 0) return;
 
     memset(g_hist_next, 0, sizeof(g_hist_a));
@@ -1115,9 +1333,16 @@ static void sampler_tick(void) {
 
     for (size_t idx = 0; idx < count; idx++) {
         const ProcSlot* p = &g_procs[idx];
-        hist_insert_next(p->pid, p->create_time, p->cpu_100ns, p->io_bytes);
+        int64_t prev_cpu = 0;
+        uint64_t prev_io = 0;
+        uint8_t prev_prio = 0xFF;
+        int had_hist = hist_lookup(p->pid, p->create_time, &prev_cpu, &prev_io, &prev_prio);
+        uint8_t next_prio = had_hist ? prev_prio : 0xFF;
 
-        if (p->pid == 0 || p->pid == 4 || p->pid == g_self_pid) continue;
+        if (p->pid == 0 || p->pid == 4 || p->pid == g_self_pid) {
+            hist_insert_next(p->pid, p->create_time, p->cpu_100ns, p->io_bytes, next_prio);
+            continue;
+        }
 
         size_t chain[64];
         uint32_t visited_pids[64];
@@ -1187,9 +1412,7 @@ static void sampler_tick(void) {
                 }
             }
 
-            int64_t prev_cpu = 0;
-            uint64_t prev_io = 0;
-            if (hist_lookup(p->pid, p->create_time, &prev_cpu, &prev_io)) {
+            if (had_hist) {
                 if (p->cpu_100ns > prev_cpu) {
                     d_cpu_sum[chosen] += (uint64_t)(p->cpu_100ns - prev_cpu);
                 }
@@ -1197,7 +1420,29 @@ static void sampler_tick(void) {
                     d_io_sum[chosen] += (p->io_bytes - prev_io);
                 }
             }
+
+            if (chosen == BUCKET_AGY || chosen == BUCKET_CLAUDE) {
+                uint8_t desired = (chosen == BUCKET_AGY) ? g_cfg.agy_prio_mode : g_cfg.claude_prio_mode;
+                if (next_prio != desired) {
+                    if (next_prio == 0xFF && desired == 1) {
+                        next_prio = 1;
+                    } else if (desired == 0 && (
+                        (chosen == BUCKET_AGY && p->kind == KIND_AGY_ROOT)
+                        || (chosen == BUCKET_CLAUDE && p->kind == KIND_CLAUDE_ROOT && is_claude_electron_ui(p->pid))
+                    )) {
+                        // In Low mode, keep interactive GUI windows responsive
+                        next_prio = 0;
+                    } else {
+                        if (apply_process_priority(p->pid, desired)) {
+                            next_prio = desired;
+                        } else if (next_prio == 0xFE) {
+                            next_prio = desired;
+                        }
+                    }
+                }
+            }
         }
+        hist_insert_next(p->pid, p->create_time, p->cpu_100ns, p->io_bytes, next_prio);
     }
 
     if (elapsed_ms > 0) {
@@ -1368,6 +1613,9 @@ static void cfg_set_defaults(AlertConfig* cfg) {
     cfg->disk_orange_free_pct = 20;
     cfg->ignore_virtual_disks = 1;
     cfg->keep_usb_awake = 1;
+    cfg->auto_stop_model_fallback = 1;
+    cfg->agy_prio_mode = 1;
+    cfg->claude_prio_mode = 1;
 }
 
 static void cfg_load_from_registry(AlertConfig* cfg) {
@@ -1383,6 +1631,9 @@ static void cfg_load_from_registry(AlertConfig* cfg) {
     if (reg_read_dword(hkey, L"DiskOrangeFreePct", &v) && v >= 1 && v <= 95) cfg->disk_orange_free_pct = v;
     if (reg_read_dword(hkey, L"IgnoreVirtualDisks", &v)) cfg->ignore_virtual_disks = (v != 0) ? 1 : 0;
     if (reg_read_dword(hkey, L"KeepUsbAwake", &v)) cfg->keep_usb_awake = (v != 0) ? 1 : 0;
+    if (reg_read_dword(hkey, L"AutoStopModelFallback", &v)) cfg->auto_stop_model_fallback = (v != 0) ? 1 : 0;
+    if (reg_read_dword(hkey, L"AgyPrioMode", &v) && v <= 2) cfg->agy_prio_mode = (uint8_t)v;
+    if (reg_read_dword(hkey, L"ClaudePrioMode", &v) && v <= 2) cfg->claude_prio_mode = (uint8_t)v;
     RegCloseKey(hkey);
 }
 
@@ -1398,6 +1649,9 @@ static void cfg_save_to_registry(const AlertConfig* cfg) {
     reg_write_dword(hkey, L"DiskOrangeFreePct", cfg->disk_orange_free_pct);
     reg_write_dword(hkey, L"IgnoreVirtualDisks", cfg->ignore_virtual_disks ? 1U : 0U);
     reg_write_dword(hkey, L"KeepUsbAwake", cfg->keep_usb_awake ? 1U : 0U);
+    reg_write_dword(hkey, L"AutoStopModelFallback", cfg->auto_stop_model_fallback ? 1U : 0U);
+    reg_write_dword(hkey, L"AgyPrioMode", (uint32_t)cfg->agy_prio_mode);
+    reg_write_dword(hkey, L"ClaudePrioMode", (uint32_t)cfg->claude_prio_mode);
     RegCloseKey(hkey);
 }
 
@@ -2091,7 +2345,21 @@ static void append_family_line(HMENU hmenu, const wchar_t* name_pad, int idx) {
     wb_wstr(&wb, L"% | IO ");
     wb_io_rate(&wb, b->io_rate_bps);
     wb_surge_tag(&wb, idx);
+    if (idx == BUCKET_AGY) {
+        if (g_cfg.agy_prio_mode == 0) wb_wstr(&wb, L" [Low/E-Core]");
+        else if (g_cfg.agy_prio_mode == 2) wb_wstr(&wb, L" [High]");
+    } else if (idx == BUCKET_CLAUDE) {
+        if (g_cfg.claude_prio_mode == 0) wb_wstr(&wb, L" [Low/E-Core]");
+        else if (g_cfg.claude_prio_mode == 2) wb_wstr(&wb, L" [High]");
+    }
     AppendMenuW(hmenu, MF_STRING, 0, g_wide_line);
+}
+
+static void wb_ascii_str(WBuf* wb, const char* s) {
+    if (!s) return;
+    while (*s) {
+        wb_ch(wb, (wchar_t)(uint8_t)(*s++));
+    }
 }
 
 static void show_details_menu(POINT anchor) {
@@ -2106,6 +2374,25 @@ static void show_details_menu(POINT anchor) {
     }
 
     WBuf wb;
+    if (g_last_fallback.active) {
+        wb_init(&wb, g_wide_line, 512);
+        wb_wstr(&wb, L"[FALLBACK] ");
+        wb_ascii_str(&wb, g_last_fallback.orig_model[0] ? g_last_fallback.orig_model : "unknown");
+        wb_wstr(&wb, L" -> ");
+        wb_ascii_str(&wb, g_last_fallback.fallback_model[0] ? g_last_fallback.fallback_model : "unknown");
+        if (g_last_fallback.category[0]) {
+            wb_wstr(&wb, L" [");
+            wb_ascii_str(&wb, g_last_fallback.category);
+            wb_ch(&wb, L']');
+        }
+        wb_wstr(&wb, L" (Stopped ");
+        wb_u64(&wb, g_last_fallback.killed_procs);
+        wb_ch(&wb, L')');
+        AppendMenuW(hmenu, MF_STRING, 0, g_wide_line);
+        AppendMenuW(hmenu, MF_STRING, CMD_CLEAR_FALLBACK_ALERT, L"Clear Fallback Notice");
+        AppendMenuW(hmenu, MF_SEPARATOR, 0, NULL);
+    }
+
     wb_init(&wb, g_wide_line, 512);
     if (ev.surge_red) wb_wstr(&wb, L"[RED: SURGE] ");
     else if (ev.global_red) wb_wstr(&wb, L"[RED] ");
@@ -2168,10 +2455,12 @@ static void show_details_menu(POINT anchor) {
     AppendMenuW(hmenu, MF_SEPARATOR, 0, NULL);
 
     HMENU hsub_pref = CreatePopupMenu();
-    AppendMenuW(hsub_pref, MF_STRING, 0, L"Version: Agent Watchdog v1.2.0");
+    AppendMenuW(hsub_pref, MF_STRING, 0, L"Version: Agent Watchdog v1.3.0");
     AppendMenuW(hsub_pref, MF_SEPARATOR, 0, NULL);
     AppendMenuW(hsub_pref, MF_STRING | (is_autorun_enabled() ? MF_CHECKED : 0),
                 CMD_TOGGLE_AUTORUN, L"Start with Windows (Current Path)");
+    AppendMenuW(hsub_pref, MF_STRING | (g_cfg.auto_stop_model_fallback ? MF_CHECKED : 0),
+                CMD_TOGGLE_CLAUDE_GUARD, L"Auto-Stop Claude on Model Downgrade");
     AppendMenuW(hsub_pref, MF_STRING | (g_cfg.keep_usb_awake ? MF_CHECKED : 0),
                 CMD_TOGGLE_USB_WAKE, L"Keep USB Disks Awake (60s Pulse)");
     AppendMenuW(hsub_pref, MF_STRING, CMD_WAKE_USB_NOW, L"Wake USB Disks Now");
@@ -2211,7 +2500,23 @@ static void show_details_menu(POINT anchor) {
                 CMD_TOGGLE_VIRTUAL_DISK, L"Ignore Virtual Drives (e.g. Google Drive)");
     AppendMenuW(hsub_pref, MF_POPUP, (UINT_PTR)hsub_orange, L"Orange Alert Thresholds (Free Disk)");
 
+    HMENU hsub_prio = CreatePopupMenu();
+    AppendMenuW(hsub_prio, MF_STRING | (g_cfg.agy_prio_mode == 2 ? MF_CHECKED : 0),
+                CMD_PRIO_AGY_HIGH, L"Antigravity: High (Above Normal / P-Cores)");
+    AppendMenuW(hsub_prio, MF_STRING | (g_cfg.agy_prio_mode == 1 ? MF_CHECKED : 0),
+                CMD_PRIO_AGY_NORMAL, L"Antigravity: Normal (Default)");
+    AppendMenuW(hsub_prio, MF_STRING | (g_cfg.agy_prio_mode == 0 ? MF_CHECKED : 0),
+                CMD_PRIO_AGY_LOW, L"Antigravity: Low (Below Normal / E-Cores)");
+    AppendMenuW(hsub_prio, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(hsub_prio, MF_STRING | (g_cfg.claude_prio_mode == 2 ? MF_CHECKED : 0),
+                CMD_PRIO_CLD_HIGH, L"Claude: High (Above Normal / P-Cores)");
+    AppendMenuW(hsub_prio, MF_STRING | (g_cfg.claude_prio_mode == 1 ? MF_CHECKED : 0),
+                CMD_PRIO_CLD_NORMAL, L"Claude: Normal (Default)");
+    AppendMenuW(hsub_prio, MF_STRING | (g_cfg.claude_prio_mode == 0 ? MF_CHECKED : 0),
+                CMD_PRIO_CLD_LOW, L"Claude: Low (Below Normal / E-Cores)");
+
     AppendMenuW(hmenu, MF_STRING, CMD_OPEN_KILL_SWITCH, L"Open Kill Switch (Left-Click / Ctrl+Alt+End)");
+    AppendMenuW(hmenu, MF_POPUP, (UINT_PTR)hsub_prio, L"Process Priority");
     AppendMenuW(hmenu, MF_POPUP, (UINT_PTR)hsub_pref, L"Preferences");
     AppendMenuW(hmenu, MF_STRING, CMD_EXIT, L"Exit Watchdog");
 
@@ -2251,6 +2556,10 @@ static void cleanup_app(void) {
         CloseHandle(g_disk_wake_event);
         g_disk_wake_event = NULL;
     }
+    if (g_guard_dir_handle != INVALID_HANDLE_VALUE) {
+        CloseHandle(g_guard_dir_handle);
+        g_guard_dir_handle = INVALID_HANDLE_VALUE;
+    }
     sampler_free();
 }
 
@@ -2260,6 +2569,20 @@ static void execute_menu_cmd(UINT cmd) {
             if (g_disk_wake_event) SetEvent(g_disk_wake_event);
             refresh_and_update();
             break;
+        case CMD_TOGGLE_CLAUDE_GUARD:
+            g_cfg.auto_stop_model_fallback = g_cfg.auto_stop_model_fallback ? 0 : 1;
+            cfg_save_to_registry(&g_cfg);
+            InterlockedExchange(&g_auto_stop_fallback_flag, g_cfg.auto_stop_model_fallback ? 1 : 0);
+            break;
+        case CMD_CLEAR_FALLBACK_ALERT:
+            memset(&g_last_fallback, 0, sizeof(g_last_fallback));
+            break;
+        case CMD_PRIO_AGY_LOW:    g_cfg.agy_prio_mode = 0; cfg_save_to_registry(&g_cfg); reset_applied_priorities(); refresh_and_update(); break;
+        case CMD_PRIO_AGY_NORMAL: g_cfg.agy_prio_mode = 1; cfg_save_to_registry(&g_cfg); reset_applied_priorities(); refresh_and_update(); break;
+        case CMD_PRIO_AGY_HIGH:   g_cfg.agy_prio_mode = 2; cfg_save_to_registry(&g_cfg); reset_applied_priorities(); refresh_and_update(); break;
+        case CMD_PRIO_CLD_LOW:    g_cfg.claude_prio_mode = 0; cfg_save_to_registry(&g_cfg); reset_applied_priorities(); refresh_and_update(); break;
+        case CMD_PRIO_CLD_NORMAL: g_cfg.claude_prio_mode = 1; cfg_save_to_registry(&g_cfg); reset_applied_priorities(); refresh_and_update(); break;
+        case CMD_PRIO_CLD_HIGH:   g_cfg.claude_prio_mode = 2; cfg_save_to_registry(&g_cfg); reset_applied_priorities(); refresh_and_update(); break;
         case CMD_TOGGLE_USB_WAKE:
             g_cfg.keep_usb_awake = g_cfg.keep_usb_awake ? 0 : 1;
             cfg_save_to_registry(&g_cfg);
@@ -2284,9 +2607,9 @@ static void execute_menu_cmd(UINT cmd) {
                 wb_init(&wb, g_wide_line, 512);
                 wb_wstr(&wb, L"Exported snapshot to:\n");
                 wb_wstr(&wb, g_wide_path);
-                MessageBoxW(g_hwnd, g_wide_line, L"Agent Watchdog v1.2", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+                MessageBoxW(g_hwnd, g_wide_line, L"Agent Watchdog v1.3", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
             } else {
-                MessageBoxW(g_hwnd, L"Failed to write snapshot to Downloads.", L"Agent Watchdog v1.2", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+                MessageBoxW(g_hwnd, L"Failed to write snapshot to Downloads.", L"Agent Watchdog v1.3", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
             }
             break;
         }
@@ -2382,6 +2705,446 @@ static void execute_menu_cmd(UINT cmd) {
 }
 
 // ============================================================================
+// Claude Model-Downgrade Guard (Zero-CPU ReadDirectoryChangesW Watcher)
+// ============================================================================
+
+static uint64_t fnv1a_bytes(const void* data, size_t len) {
+    const uint8_t* p = (const uint8_t*)data;
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0; i < len; i++) {
+        h ^= (uint64_t)p[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static int find_bytes_sub(const char* hay, size_t hay_len, const char* needle) {
+    size_t n_len = my_strlen_a(needle);
+    if (n_len == 0 || hay_len < n_len) return -1;
+    for (size_t i = 0; i <= hay_len - n_len; i++) {
+        size_t j = 0;
+        while (j < n_len && hay[i + j] == needle[j]) j++;
+        if (j == n_len) return (int)i;
+    }
+    return -1;
+}
+
+static int extract_json_str(const char* line, size_t line_len, const char* key_quoted, char* dst, size_t dst_cap) {
+    if (dst_cap == 0) return 0;
+    dst[0] = 0;
+    int pos = find_bytes_sub(line, line_len, key_quoted);
+    if (pos < 0) return 0;
+    size_t i = (size_t)pos + my_strlen_a(key_quoted);
+    while (i < line_len && (line[i] == ' ' || line[i] == '\t')) i++;
+    if (i >= line_len || line[i] != ':') return 0;
+    i++;
+    while (i < line_len && (line[i] == ' ' || line[i] == '\t')) i++;
+    if (i >= line_len || line[i] != '"') return 0;
+    i++;
+
+    size_t o = 0;
+    while (i < line_len && line[i] != '"') {
+        char c = line[i++];
+        if (c == '\\' && i < line_len) {
+            char next = line[i++];
+            if (next == '\\' || next == '"' || next == '/') c = next;
+            else if (next == 'n') c = ' ';
+            else c = next;
+        }
+        if (o + 1 < dst_cap) dst[o++] = c;
+    }
+    dst[o] = 0;
+    return o > 0 ? 1 : 0;
+}
+
+static void extract_slug_uuid(const char* slug, char* dst, size_t dst_cap) {
+    if (dst_cap == 0) return;
+    dst[0] = 0;
+    size_t slen = my_strlen_a(slug);
+    int idx = find_bytes_sub(slug, slen, "-of-");
+    if (idx < 0) return;
+    size_t start = (size_t)idx + 4;
+    size_t o = 0;
+    while (start + o < slen && o + 1 < dst_cap) {
+        dst[o] = slug[start + o];
+        o++;
+    }
+    dst[o] = 0;
+}
+
+static int cmp_ascii_prefix(const char* a, const char* b, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (a[i] == 0 && b[i] == 0) return 0;
+        if (a[i] < b[i]) return -1;
+        if (a[i] > b[i]) return 1;
+    }
+    return 0;
+}
+
+static int event_seen_or_record(uint64_t hash) {
+    for (int i = 0; i < 16; i++) {
+        if (g_seen_event_hashes[i] == hash) return 1;
+    }
+    g_seen_event_hashes[g_seen_event_idx & 15] = hash;
+    g_seen_event_idx++;
+    return 0;
+}
+
+static void format_utc_now_iso(char out_buf[24]) {
+    SYSTEMTIME st;
+    GetSystemTime(&st);
+    out_buf[0] = (char)('0' + (st.wYear / 1000) % 10);
+    out_buf[1] = (char)('0' + (st.wYear / 100) % 10);
+    out_buf[2] = (char)('0' + (st.wYear / 10) % 10);
+    out_buf[3] = (char)('0' + st.wYear % 10);
+    out_buf[4] = '-';
+    out_buf[5] = (char)('0' + (st.wMonth / 10) % 10);
+    out_buf[6] = (char)('0' + st.wMonth % 10);
+    out_buf[7] = '-';
+    out_buf[8] = (char)('0' + (st.wDay / 10) % 10);
+    out_buf[9] = (char)('0' + st.wDay % 10);
+    out_buf[10] = 'T';
+    out_buf[11] = (char)('0' + (st.wHour / 10) % 10);
+    out_buf[12] = (char)('0' + st.wHour % 10);
+    out_buf[13] = ':';
+    out_buf[14] = (char)('0' + (st.wMinute / 10) % 10);
+    out_buf[15] = (char)('0' + st.wMinute % 10);
+    out_buf[16] = ':';
+    out_buf[17] = (char)('0' + (st.wSecond / 10) % 10);
+    out_buf[18] = (char)('0' + st.wSecond % 10);
+    out_buf[19] = 0;
+}
+
+static void parse_jsonl_line_for_fallback(const char* line, size_t line_len) {
+    if (find_bytes_sub(line, line_len, "\"model_refusal_fallback\"") < 0) return;
+    if (find_bytes_sub(line, line_len, "\"subtype\"") < 0) return;
+
+    char ts[32];
+    if (!extract_json_str(line, line_len, "\"timestamp\"", ts, sizeof(ts))) return;
+    if (g_start_utc_iso[0] != 0 && cmp_ascii_prefix(ts, g_start_utc_iso, 19) < 0) return;
+
+    char ev_id[64];
+    if (!extract_json_str(line, line_len, "\"uuid\"", ev_id, sizeof(ev_id))) {
+        extract_json_str(line, line_len, "\"sessionId\"", ev_id, sizeof(ev_id));
+    }
+    uint64_t h = fnv1a_bytes(ts, my_strlen_a(ts)) ^ fnv1a_bytes(ev_id, my_strlen_a(ev_id));
+    if (event_seen_or_record(h)) return;
+
+    char slug_buf[128];
+    FallbackEvent ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.active = 1;
+    memcpy(ev.timestamp, ts, my_strlen_a(ts) + 1);
+    extract_json_str(line, line_len, "\"originalModel\"", ev.orig_model, sizeof(ev.orig_model));
+    extract_json_str(line, line_len, "\"fallbackModel\"", ev.fallback_model, sizeof(ev.fallback_model));
+    extract_json_str(line, line_len, "\"apiRefusalCategory\"", ev.category, sizeof(ev.category));
+    extract_json_str(line, line_len, "\"sessionId\"", ev.session_id, sizeof(ev.session_id));
+    if (extract_json_str(line, line_len, "\"slug\"", slug_buf, sizeof(slug_buf))) {
+        extract_slug_uuid(slug_buf, ev.slug_uuid, sizeof(ev.slug_uuid));
+    }
+    extract_json_str(line, line_len, "\"cwd\"", ev.cwd, sizeof(ev.cwd));
+
+    AcquireSRWLockExclusive(&g_fallback_lock);
+    memcpy(&g_pending_fallback, &ev, sizeof(ev));
+    ReleaseSRWLockExclusive(&g_fallback_lock);
+
+    if (g_hwnd) PostMessageW(g_hwnd, WM_CLAUDE_FALLBACK, 0, 0);
+}
+
+static void scan_jsonl_file(const wchar_t* full_path, uint64_t path_hash) {
+    HANDLE hf = CreateFileW(
+        full_path, GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL
+    );
+    if (hf == INVALID_HANDLE_VALUE) return;
+
+    LARGE_INTEGER li;
+    if (!GetFileSizeEx(hf, &li) || li.QuadPart <= 0) {
+        CloseHandle(hf);
+        return;
+    }
+    uint64_t file_size = (uint64_t)li.QuadPart;
+    uint64_t now_ms = GetTickCount64();
+
+    int slot_idx = -1;
+    int lru_idx = 0;
+    uint64_t oldest_ms = ~0ULL;
+    for (int i = 0; i < 32; i++) {
+        if (!g_jsonl_tracks[i].active) {
+            slot_idx = i;
+            break;
+        }
+        if (g_jsonl_tracks[i].hash == path_hash) {
+            slot_idx = i;
+            break;
+        }
+        if (g_jsonl_tracks[i].last_ms < oldest_ms) {
+            oldest_ms = g_jsonl_tracks[i].last_ms;
+            lru_idx = i;
+        }
+    }
+    if (slot_idx < 0) {
+        slot_idx = lru_idx;
+        g_jsonl_tracks[slot_idx].active = 0;
+    }
+
+    uint64_t start_off = 0;
+    if (!g_jsonl_tracks[slot_idx].active || g_jsonl_tracks[slot_idx].hash != path_hash) {
+        start_off = (file_size > 65536ULL) ? (file_size - 65536ULL) : 0ULL;
+        g_jsonl_tracks[slot_idx].active = 1;
+        g_jsonl_tracks[slot_idx].hash = path_hash;
+        g_jsonl_tracks[slot_idx].last_offset = start_off;
+    } else {
+        start_off = g_jsonl_tracks[slot_idx].last_offset;
+        if (file_size < start_off) start_off = 0ULL;
+    }
+    g_jsonl_tracks[slot_idx].last_ms = now_ms;
+
+    if (file_size <= start_off) {
+        CloseHandle(hf);
+        return;
+    }
+
+    LARGE_INTEGER seek_pos;
+    seek_pos.QuadPart = (LONGLONG)start_off;
+    if (!SetFilePointerEx(hf, seek_pos, NULL, FILE_BEGIN)) {
+        CloseHandle(hf);
+        return;
+    }
+
+    uint64_t cur_off = start_off;
+    while (cur_off < file_size) {
+        DWORD to_read = (DWORD)((file_size - cur_off) > (sizeof(g_jsonl_tail_buf) - 1)
+            ? (sizeof(g_jsonl_tail_buf) - 1) : (file_size - cur_off));
+        DWORD nread = 0;
+        if (!ReadFile(hf, g_jsonl_tail_buf, to_read, &nread, NULL) || nread == 0) break;
+        g_jsonl_tail_buf[nread] = 0;
+
+        size_t line_start = 0;
+        size_t last_nl = 0;
+        int has_nl = 0;
+        for (size_t i = 0; i < (size_t)nread; i++) {
+            if (g_jsonl_tail_buf[i] == '\n') {
+                size_t line_len = i - line_start;
+                if (line_len > 0 && g_jsonl_tail_buf[line_start + line_len - 1] == '\r') line_len--;
+                if (line_len > 0) {
+                    parse_jsonl_line_for_fallback(g_jsonl_tail_buf + line_start, line_len);
+                }
+                line_start = i + 1;
+                last_nl = i + 1;
+                has_nl = 1;
+            }
+        }
+        if (has_nl) {
+            cur_off += (uint64_t)last_nl;
+            if (last_nl < (size_t)nread) {
+                seek_pos.QuadPart = (LONGLONG)cur_off;
+                SetFilePointerEx(hf, seek_pos, NULL, FILE_BEGIN);
+            }
+        } else {
+            if (nread == (DWORD)(sizeof(g_jsonl_tail_buf) - 1)) {
+                cur_off += (uint64_t)nread;
+            } else {
+                break;
+            }
+        }
+    }
+
+    g_jsonl_tracks[slot_idx].last_offset = cur_off;
+    CloseHandle(hf);
+}
+
+static DWORD WINAPI claude_guard_proc(LPVOID param) {
+    (void)param;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+
+    wchar_t profile[220];
+    DWORD plen = GetEnvironmentVariableW(L"USERPROFILE", profile, 220);
+    if (plen == 0 || plen >= 220) return 0;
+
+    WBuf wb;
+    wb_init(&wb, g_guard_dir, 320);
+    wb_wstr_n(&wb, profile, plen);
+    wb_wstr(&wb, L"\\.claude\\projects");
+
+    for (;;) {
+        HANDLE h_dir = CreateFileW(
+            g_guard_dir,
+            FILE_LIST_DIRECTORY,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            NULL,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            NULL
+        );
+        if (h_dir == INVALID_HANDLE_VALUE) {
+            Sleep(10000);
+            continue;
+        }
+        g_guard_dir_handle = h_dir;
+
+        for (;;) {
+            DWORD bytes_ret = 0;
+            BOOL ok = ReadDirectoryChangesW(
+                h_dir,
+                g_dir_notify_buf,
+                (DWORD)sizeof(g_dir_notify_buf),
+                TRUE,
+                FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_FILE_NAME,
+                &bytes_ret,
+                NULL,
+                NULL
+            );
+            if (!ok || bytes_ret == 0) break;
+
+            DWORD off = 0;
+            while (off + sizeof(FILE_NOTIFY_INFORMATION) <= bytes_ret) {
+                const FILE_NOTIFY_INFORMATION* fni = (const FILE_NOTIFY_INFORMATION*)(g_dir_notify_buf + off);
+                size_t name_chars = (size_t)fni->FileNameLength / sizeof(wchar_t);
+                if (name_chars >= 6 && ends_with_wstr_ci(fni->FileName, name_chars, L".jsonl", 6)) {
+                    WBuf fb;
+                    wb_init(&fb, g_guard_file, 520);
+                    wb_wstr(&fb, g_guard_dir);
+                    wb_ch(&fb, L'\\');
+                    wb_wstr_n(&fb, fni->FileName, name_chars);
+                    uint64_t ph = fnv1a_bytes(g_guard_file, fb.len * sizeof(wchar_t));
+                    scan_jsonl_file(g_guard_file, ph);
+                }
+                if (fni->NextEntryOffset == 0) break;
+                DWORD next = off + fni->NextEntryOffset;
+                if (next <= off) break;
+                off = next;
+            }
+        }
+        CloseHandle(h_dir);
+        g_guard_dir_handle = INVALID_HANDLE_VALUE;
+        Sleep(2000);
+    }
+}
+
+static uint32_t stop_claude_session_workers(const FallbackEvent* ev) {
+    uint32_t matched_roots[32];
+    uint32_t matched_len = 0;
+    uint32_t single_no_resume_pid = 0;
+    uint32_t no_resume_count = 0;
+
+    for (size_t i = 0; i < g_last_proc_count; i++) {
+        const ProcSlot* p = &g_procs[i];
+        if (p->kind != KIND_CLAUDE_ROOT) continue;
+        const wchar_t* cmd = NULL;
+        size_t cmd_len = 0;
+        if (!query_proc_cmdline_w(p->pid, &cmd, &cmd_len)) continue;
+        if (is_claude_electron_ui_cmd(cmd, cmd_len)) continue;
+
+        int hit = 0;
+        if (ev->session_id[0] && contains_wstr_ci(cmd, cmd_len, ev->session_id)) hit = 1;
+        if (!hit && ev->slug_uuid[0] && contains_wstr_ci(cmd, cmd_len, ev->slug_uuid)) hit = 1;
+
+        if (hit && matched_len < 32) {
+            matched_roots[matched_len++] = p->pid;
+        } else if (!hit && contains_wstr_ci(cmd, cmd_len, "stream-json") && !contains_wstr_ci(cmd, cmd_len, "--resume=")) {
+            single_no_resume_pid = p->pid;
+            no_resume_count++;
+        }
+    }
+
+    if (matched_len == 0 && no_resume_count == 1 && single_no_resume_pid != 0) {
+        matched_roots[matched_len++] = single_no_resume_pid;
+    }
+    if (matched_len == 0) return 0;
+
+    uint32_t kill_pids[MAX_KILL_PIDS];
+    uint32_t kill_len = 0;
+    for (size_t i = 0; i < g_last_proc_count && kill_len < MAX_KILL_PIDS; i++) {
+        const ProcSlot* p = &g_procs[i];
+        if (p->pid == 0 || p->pid == 4 || p->pid == g_self_pid) continue;
+
+        size_t cur_idx = i;
+        uint32_t depth = 0;
+        int under_target = 0;
+        while (depth < 32) {
+            const ProcSlot* cur = &g_procs[cur_idx];
+            for (uint32_t m = 0; m < matched_len; m++) {
+                if (cur->pid == matched_roots[m]) {
+                    under_target = 1;
+                    break;
+                }
+            }
+            if (under_target) break;
+            if (cur->ppid == 0 || cur->ppid == 4 || cur->ppid == cur->pid) break;
+            int parent_idx = pid_map_lookup(cur->ppid);
+            if (parent_idx >= 0 && g_procs[parent_idx].create_time <= cur->create_time) {
+                cur_idx = (size_t)parent_idx;
+            } else {
+                break;
+            }
+            depth++;
+        }
+        if (under_target) {
+            kill_pids[kill_len++] = p->pid;
+        }
+    }
+
+    terminate_pids(kill_pids, kill_len);
+    clear_family_surge(BUCKET_CLAUDE);
+    return kill_len;
+}
+
+static void show_fallback_balloon(const FallbackEvent* ev) {
+    AlertEval aev = evaluate_alerts();
+    NOTIFYICONDATAW nid;
+    make_nid(&nid, &aev, g_hicon);
+    nid.uFlags |= NIF_INFO;
+    nid.dwInfoFlags = NIIF_WARNING;
+
+    WBuf wt;
+    wb_init(&wt, nid.szInfoTitle, 64);
+    wb_wstr(&wt, ev->killed_procs > 0 ? L"Claude Downgraded - Stopped" : L"Claude Model Downgraded");
+
+    WBuf wb;
+    wb_init(&wb, nid.szInfo, 256);
+    wb_ascii_str(&wb, ev->orig_model[0] ? ev->orig_model : "unknown");
+    wb_wstr(&wb, L" -> ");
+    wb_ascii_str(&wb, ev->fallback_model[0] ? ev->fallback_model : "unknown");
+    if (ev->category[0]) {
+        wb_wstr(&wb, L" [");
+        wb_ascii_str(&wb, ev->category);
+        wb_ch(&wb, L']');
+    }
+    if (ev->killed_procs > 0) {
+        wb_wstr(&wb, L"\nStopped ");
+        wb_u64(&wb, ev->killed_procs);
+        wb_wstr(&wb, L" worker procs");
+    }
+    if (ev->cwd[0]) {
+        wb_ch(&wb, L'\n');
+        wb_ascii_str(&wb, ev->cwd);
+    }
+
+    MessageBeep(MB_ICONEXCLAMATION);
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
+
+static void handle_claude_fallback_on_ui(void) {
+    AcquireSRWLockExclusive(&g_fallback_lock);
+    memcpy(&g_last_fallback, &g_pending_fallback, sizeof(g_last_fallback));
+    memset(&g_pending_fallback, 0, sizeof(g_pending_fallback));
+    ReleaseSRWLockExclusive(&g_fallback_lock);
+
+    if (!g_last_fallback.active) return;
+
+    sampler_tick();
+    if (g_cfg.auto_stop_model_fallback) {
+        g_last_fallback.killed_procs = stop_claude_session_workers(&g_last_fallback);
+    } else {
+        g_last_fallback.killed_procs = 0;
+    }
+    show_fallback_balloon(&g_last_fallback);
+    refresh_and_update();
+}
+
+// ============================================================================
 // Window Procedure & Zero-Allocation CLI Mode
 // ============================================================================
 
@@ -2404,6 +3167,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
             if (wparam == TIMER_REFRESH_ID) {
                 refresh_and_update();
             }
+            return 0;
+        case WM_CLAUDE_FALLBACK:
+            handle_claude_fallback_on_ui();
             return 0;
         case WM_TRAY_ICON: {
             UINT ev = (UINT)lparam;
@@ -2510,12 +3276,19 @@ void __stdcall WinMainCRTStartup(void) {
     HMODULE h_ntdll = GetModuleHandleW(L"ntdll.dll");
     if (h_ntdll) {
         g_NtQuerySystemInformation = (PFN_NtQuerySystemInformation)(void*)GetProcAddress(h_ntdll, "NtQuerySystemInformation");
+        g_NtQueryInformationProcess = (PFN_NtQueryInformationProcess)(void*)GetProcAddress(h_ntdll, "NtQueryInformationProcess");
+    }
+    HMODULE h_k32 = GetModuleHandleW(L"kernel32.dll");
+    if (h_k32) {
+        g_GetSystemCpuSetInformation = (PFN_GetSystemCpuSetInformation)(void*)GetProcAddress(h_k32, "GetSystemCpuSetInformation");
+        g_SetProcessDefaultCpuSets = (PFN_SetProcessDefaultCpuSets)(void*)GetProcAddress(h_k32, "SetProcessDefaultCpuSets");
+        g_SetProcessInformation = (PFN_SetProcessInformation)(void*)GetProcAddress(h_k32, "SetProcessInformation");
     }
 
     int flag_ver = 0, flag_snap = 0, flag_out = 0;
     if (parse_cli_flags(&flag_ver, &flag_snap, &flag_out)) {
         if (flag_ver) {
-            static const char ver_str[] = "Agent Watchdog 1.2.0\n";
+            static const char ver_str[] = "Agent Watchdog 1.3.0\n";
             write_stdout_utf8(ver_str, sizeof(ver_str) - 1);
             ExitProcess(0);
         }
@@ -2531,8 +3304,8 @@ void __stdcall WinMainCRTStartup(void) {
     if (h_mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         MessageBoxW(
             NULL,
-            L"Agent Watchdog v1.2 is already running.\nLeft-click the tray icon (or press Ctrl+Alt+End) for Kill Switch; right-click for details.",
-            L"Agent Watchdog v1.2",
+            L"Agent Watchdog v1.3 is already running.\nLeft-click the tray icon (or press Ctrl+Alt+End) for Kill Switch; right-click for details.",
+            L"Agent Watchdog v1.3",
             MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND
         );
         CloseHandle(h_mutex);
@@ -2540,7 +3313,10 @@ void __stdcall WinMainCRTStartup(void) {
     }
 
     cfg_load_from_registry(&g_cfg);
+    init_cpu_topology();
+    format_utc_now_iso(g_start_utc_iso);
     InterlockedExchange(&g_keep_usb_awake_flag, g_cfg.keep_usb_awake ? 1 : 0);
+    InterlockedExchange(&g_auto_stop_fallback_flag, g_cfg.auto_stop_model_fallback ? 1 : 0);
     g_disk_wake_event = CreateEventW(NULL, FALSE, FALSE, NULL);
 
     // Start isolated 64 KB-stack disk & USB keep-awake worker thread without blocking UI startup
@@ -2553,6 +3329,17 @@ void __stdcall WinMainCRTStartup(void) {
         NULL
     );
     if (h_disk_thread) CloseHandle(h_disk_thread);
+
+    // Start isolated 64 KB-stack Claude model-downgrade guard thread (zero CPU idle)
+    HANDLE h_guard_thread = CreateThread(
+        NULL,
+        65536,
+        claude_guard_proc,
+        NULL,
+        STACK_SIZE_PARAM_IS_A_RESERVATION,
+        NULL
+    );
+    if (h_guard_thread) CloseHandle(h_guard_thread);
 
     g_hinst = GetModuleHandleW(NULL);
     HICON app_icon_big = (HICON)LoadImageW(
